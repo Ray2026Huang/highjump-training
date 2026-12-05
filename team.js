@@ -2,7 +2,7 @@
 // Sign-in, team setup, the teammates board and the training handbook tab.
 // Storage is in store.js (Store); the tracker itself is training.js (startTracker, S, show).
 
-const SHORT = { strA: '肌力A', strB: '肌力B', tech: '技術', runC: '速度', light: '輕日', rest: '休息', recover: '恢復', precomp: '賽前', comp: '比賽' };
+const SHORT = { coach: '教練', strA: '肌力A', strB: '肌力B', tech: '技術', runC: '速度', light: '輕日', rest: '休息', recover: '恢復', precomp: '賽前', comp: '比賽' };
 const LIGHT = { green: ['g', '照課表'], yellow: ['y', '減量'], red: ['r', '紅燈'], building: ['b', '基準建立中'], none: ['n', '沒填'] };
 
 // ---------- sign-in screen ----------
@@ -112,7 +112,7 @@ async function renderTeam() {
   if (!Store.me.teamId) { box.appendChild(teamSetup()); box.appendChild(accountCard()); return; }
   const t = Store.team;
   const head = el('section', 'card team-head');
-  const h = el('div', 'card-head'); h.append(el('h2', '', t.name), el('span', 'card-sub', '隊友註冊後，在「隊友」分頁輸入邀請碼就會加入。'));
+  const h = el('div', 'card-head'); h.append(icon('ticket'), el('h2', '', t.name), el('span', 'card-sub', '隊友註冊後，在「隊友」分頁輸入邀請碼就會加入。'));
   const code = el('div', 'team-code'); code.append(el('span', 'k', '邀請碼'), el('b', 'code', t.code));
   const copy = el('button', 'ghost', '複製邀請訊息');
   copy.onclick = async () => { const txt = `加入「${t.name}」的跳高訓練：${location.origin}${location.pathname}\n註冊後到「隊友」分頁輸入邀請碼 ${t.code}`; try { await navigator.clipboard.writeText(txt); copy.textContent = '已複製'; } catch { prompt('複製這段文字', txt); } };
@@ -122,7 +122,7 @@ async function renderTeam() {
 
   const mon = TR.weekStart(S.date), dates = Array.from({ length: 7 }, (_, i) => TR.addDays(mon, i));
   const board = el('section', 'card');
-  const bh = el('div', 'card-head'); bh.append(el('h2', '', '這一週'), el('span', 'card-sub', `${TR.label(mon)} 到 ${TR.label(dates[6])}。用上面的日期切換週。點一格看完成了哪些項目。`));
+  const bh = el('div', 'card-head'); bh.append(icon('week'), el('h2', '', '這一週'), el('span', 'card-sub', `${TR.label(mon)} 到 ${TR.label(dates[6])}。用上面的日期切換週。點一格看完成了哪些項目。`));
   board.appendChild(bh);
   const wrap = el('div', 'tbl-wrap'); board.appendChild(wrap);
   const detail = el('div', 'team-detail'); board.appendChild(detail);
@@ -174,7 +174,7 @@ async function renderTeam() {
 
 function showCell(box, m, date, c) {
   box.textContent = '';
-  const h = el('div', 'tm-dh'); h.append(dot(c.light), el('b', '', `${m.name}・${TR.label(date)}`), el('span', 'card-sub', `${(LIGHT[c.light] || LIGHT.none)[1]}・${(TKB.dayTypes.find((t) => t.id === c.day_type) || {}).name || ''}`));
+  const h = el('div', 'tm-dh'); h.append(dot(c.light), el('b', '', `${m.name}・${TR.label(date)}`), el('span', 'card-sub', `${(LIGHT[c.light] || LIGHT.none)[1]}・${c.day_type === 'coach' ? '教練課表' : (TKB.dayTypes.find((t) => t.id === c.day_type) || {}).name || ''}`));
   box.appendChild(h);
   const d = c.done || {};
   box.appendChild(el('div', '', c.trained ? `完成：${(d.items || []).join('、') || '（有記錄時間，沒有勾項目）'}` : '這天沒有記錄訓練。'));
@@ -183,9 +183,9 @@ function showCell(box, m, date, c) {
 
 function teamSetup() {
   const sec = el('div', 'team-setup');
-  const mk = (title, sub, label, btnText, fn, attrs = {}) => {
+  const mk = (title, sub, label, btnText, fn, attrs = {}, ic = 'team') => {
     const c = el('section', 'card');
-    const h = el('div', 'card-head'); h.append(el('h2', '', title), el('span', 'card-sub', sub)); c.appendChild(h);
+    const h = el('div', 'card-head'); h.append(icon(ic), el('h2', '', title), el('span', 'card-sub', sub)); c.appendChild(h);
     const l = el('label', 'fld', label); const i = el('input'); i.type = 'text'; Object.assign(i, attrs); l.appendChild(i); c.appendChild(l);
     const b = el('button', 'on', btnText); c.appendChild(b);
     const err = el('div', 'auth-err'); err.hidden = true; c.appendChild(err);
@@ -198,7 +198,7 @@ function teamSetup() {
     };
     return c;
   };
-  sec.appendChild(mk('加入隊伍', '向隊友要 6 個字的邀請碼。', '邀請碼', '加入', (v) => Store.joinTeam(v), { maxLength: 6, autocapitalize: 'characters', placeholder: '例如 K7MQ2X' }));
+  sec.appendChild(mk('加入隊伍', '向隊友要 6 個字的邀請碼。', '邀請碼', '加入', (v) => Store.joinTeam(v), { maxLength: 6, autocapitalize: 'characters', placeholder: '例如 K7MQ2X' }, 'ticket'));
   sec.appendChild(mk('建立新隊伍', '你現在的期別、每週安排和比賽會變成隊課表的起點。', '隊名', '建立', async (v) => {
     await Store.createTeam(v, { phase: S.profile.phase, phaseStart: S.profile.phaseStart, week: S.profile.week, competitions: S.profile.competitions });
     S.profile.competitions = []; saveProfile(); // they now live in the team plan
@@ -208,7 +208,7 @@ function teamSetup() {
 
 function accountCard() {
   const c = el('section', 'card');
-  const h = el('div', 'card-head'); h.append(el('h2', '', '帳號'), el('span', 'card-sub', Store.me.email || '')); c.appendChild(h);
+  const h = el('div', 'card-head'); h.append(icon('user'), el('h2', '', '帳號'), el('span', 'card-sub', Store.me.email || '')); c.appendChild(h);
   const row = el('div', 'addrow');
   const name = el('input'); name.type = 'text'; name.maxLength = 20; name.value = Store.me.name; name.setAttribute('aria-label', '名字');
   const save = el('button', '', '改名字');

@@ -127,10 +127,10 @@ const Store = (() => {
     function seed() {
       if (seeded) return; seeded = true;
       const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
-      const types = ['strA', 'light', 'tech', 'rest', 'strB', 'rest', 'runC'];
+      const types = ['team', 'strA', 'light', 'team', 'strB', 'runC', 'rest']; // Monday first
       let r = 7;
       const rnd = () => (r = (r * 9301 + 49297) % 233280) / 233280;
-      const names = { strA: ['後蹲舉', '羅馬尼亞硬舉', '單腳跳箱'], strB: ['臥推', '保加利亞分腿蹲', '跨步跳'], tech: ['弧線助跑', '短助跑起跳', '剪式過竿'], runC: ['加速跑', '飛行衝刺'], light: ['活動度', '核心'] };
+      const names = { team: ['全隊共練'], strA: ['後蹲舉', '羅馬尼亞硬舉', '單腳跳箱'], strB: ['臥推', '保加利亞分腿蹲', '跨步跳'], tech: ['弧線助跑', '短助跑起跳', '剪式過竿'], runC: ['加速跑', '飛行衝刺'], light: ['活動度', '核心'] };
       for (const [id] of PEOPLE.slice(1)) for (let i = -20; i <= 0; i++) {
         const d = new Date(); d.setDate(d.getDate() + i);
         if (rnd() < 0.15) continue;

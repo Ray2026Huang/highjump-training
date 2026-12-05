@@ -106,12 +106,13 @@ const TKB = {
 
   // ---------- day types ----------
   dayTypes: [
-    { id: 'strA', name: '肌力 A＋速度＋彈跳', weekly: true, hard: true, desc: '一週最重的一天：熱身 → 衝刺 → 彈跳 → 雙腳主項與後側。前一天不排技術課。' },
-    { id: 'tech', name: '技術日（墊子）', weekly: true, hard: true, desc: '過竿與起跳技術，加幾趟短加速。和肌力 A 隔 48 小時以上；固定機位拍每一跳。' },
-    { id: 'strB', name: '肌力 B＋單腳＋彈跳', weekly: true, hard: true, desc: '單腳與後側的力量、單腳彈跳。和技術日隔 24 小時以上。' },
-    { id: 'runC', name: '助跑、速度＋輔助', weekly: true, hard: false, desc: '助跑不起跳、弧線跑、最高速，加上小腿、足部、平衡、軀幹的輔助。也可以改成第二個墊子日。' },
-    { id: 'light', name: '輕日', weekly: true, hard: false, desc: '節奏跑、背弓活動度與輔助循環。今天的目標是恢復，不是累。' },
-    { id: 'rest', name: '休息日', weekly: true, hard: false, desc: '不訓練。正常走路上課、做每天例行；腿很痠就輕鬆騎車或散步 15 到 20 分鐘。' },
+    { id: 'team', name: '全隊共練', short: '全隊共練', weekly: true, hard: true, desc: '和隊上一起練，照教練當天的安排。系統不另外排課，練完回來打勾，填時間、整體有多累和試跳次數。' },
+    { id: 'strA', name: '肌力 A＋速度＋彈跳', short: '肌力 A', weekly: true, hard: true, desc: '一週最重的一天：熱身 → 衝刺 → 彈跳 → 雙腳主項與後側。前一天不排技術課。' },
+    { id: 'tech', name: '技術日（墊子）', short: '技術日', weekly: true, hard: true, desc: '過竿與起跳技術，加幾趟短加速。和肌力 A 隔 48 小時以上；固定機位拍每一跳。' },
+    { id: 'strB', name: '肌力 B＋單腳＋彈跳', short: '肌力 B', weekly: true, hard: true, desc: '單腳與後側的力量、單腳彈跳。和技術日隔 24 小時以上。' },
+    { id: 'runC', name: '助跑、速度＋輔助', short: '速度＋輔助', weekly: true, hard: false, desc: '助跑不起跳、弧線跑、最高速，加上小腿、足部、平衡、軀幹的輔助。也可以改成第二個墊子日。' },
+    { id: 'light', name: '輕日', short: '輕日', weekly: true, hard: false, desc: '節奏跑、背弓活動度與輔助循環。今天的目標是恢復，不是累。' },
+    { id: 'rest', name: '休息日', short: '休息', weekly: true, hard: false, desc: '不訓練。正常走路上課、做每天例行；腿很痠就輕鬆騎車或散步 15 到 20 分鐘。' },
     { id: 'recover', name: '恢復日', weekly: false, hard: false, desc: '判定紅燈時用：輕鬆活動、活動度、早點睡。' },
     { id: 'precomp', name: '比賽前一天', weekly: false, hard: false, desc: '兩種版本都試過再選：A 短預熱課（30 到 35 分鐘），或 B 只做每天例行加 10 分鐘慢跑。記下隔天比賽的感覺。' },
     { id: 'comp', name: '比賽日', weekly: false, hard: true, desc: '照比賽日的時間表：正餐在 4 小時前、提早 2 小時到場量助跑、等待超過 15 分鐘做 2 分鐘再熱身。' },

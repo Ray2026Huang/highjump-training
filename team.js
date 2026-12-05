@@ -2,7 +2,7 @@
 // Sign-in, team setup, the teammates board and the training handbook tab.
 // Storage is in store.js (Store); the tracker itself is training.js (startTracker, S, show).
 
-const SHORT = { coach: '教練', strA: '肌力A', strB: '肌力B', tech: '技術', runC: '速度', light: '輕日', rest: '休息', recover: '恢復', precomp: '賽前', comp: '比賽' };
+const SHORT = { team: '共練', coach: '教練', strA: '肌力A', strB: '肌力B', tech: '技術', runC: '速度', light: '輕日', rest: '休息', recover: '恢復', precomp: '賽前', comp: '比賽' };
 const LIGHT = { green: ['g', '照課表'], yellow: ['y', '減量'], red: ['r', '紅燈'], building: ['b', '基準建立中'], none: ['n', '沒填'] };
 
 // ---------- sign-in screen ----------
@@ -112,23 +112,23 @@ async function renderTeam() {
   if (!Store.me.teamId) { box.appendChild(teamSetup()); box.appendChild(accountCard()); return; }
   const t = Store.team;
   const head = el('section', 'card team-head');
-  const h = el('div', 'card-head'); h.append(icon('ticket'), el('h2', '', t.name), el('span', 'card-sub', '隊友註冊後，在「隊友」分頁輸入邀請碼就會加入。'));
+  const h = el('div', 'card-head'); h.append(icon('ticket'), el('h2', '', '邀請隊友'), el('span', 'card-sub', `「${t.name}」的邀請碼。隊友註冊後，在「隊友」分頁輸入就會加入。`));
   const code = el('div', 'team-code'); code.append(el('span', 'k', '邀請碼'), el('b', 'code', t.code));
   const copy = el('button', 'ghost', '複製邀請訊息');
   copy.onclick = async () => { const txt = `加入「${t.name}」的跳高訓練：${location.origin}${location.pathname}\n註冊後到「隊友」分頁輸入邀請碼 ${t.code}`; try { await navigator.clipboard.writeText(txt); copy.textContent = '已複製'; } catch { prompt('複製這段文字', txt); } };
   code.appendChild(copy);
   head.append(h, code);
-  box.appendChild(head);
 
   const mon = TR.weekStart(S.date), dates = Array.from({ length: 7 }, (_, i) => TR.addDays(mon, i));
   const board = el('section', 'card');
-  const bh = el('div', 'card-head'); bh.append(icon('week'), el('h2', '', '這一週'), el('span', 'card-sub', `${TR.label(mon)} 到 ${TR.label(dates[6])}。用上面的日期切換週。點一格看完成了哪些項目。`));
+  const bh = el('div', 'card-head'); bh.append(icon('team'), el('h2', '', `這一週・${t.name}`), el('span', 'card-sub', `${TR.label(mon)} 到 ${TR.label(dates[6])}。用上面的日期切換週。點一格看完成了哪些項目。`));
   board.appendChild(bh);
   const wrap = el('div', 'tbl-wrap'); board.appendChild(wrap);
   const detail = el('div', 'team-detail'); board.appendChild(detail);
   box.appendChild(board);
   const priv = el('p', 'note', '隊友看得到：每天有沒有練、完成了哪些項目、每天例行做了幾項、燈號顏色。看不到：分數、疼痛、睡眠、生病、體重、重量、累的程度、心得與備註。');
   box.appendChild(priv);
+  box.appendChild(head); // invite code at the bottom: it is used once, the board every day
   box.appendChild(accountCard());
 
   wrap.appendChild(el('div', 'note', '讀取中…'));

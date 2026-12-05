@@ -30,7 +30,8 @@ const TR = (() => {
       phase: 'gpp',
       phaseStart: today(),
       // weekday (0 = Sunday) -> day type id in TKB.dayTypes
-      week: { 1: 'strA', 2: 'light', 3: 'tech', 4: 'rest', 5: 'strB', 6: 'rest', 0: 'runC' },
+      // Monday and Thursday are team practice; the system plans the extra sessions around them
+      week: { 1: 'team', 2: 'strA', 3: 'light', 4: 'team', 5: 'strB', 6: 'runC', 0: 'rest' },
       competitions: [], // { date, name, level: 'A' | 'B' }
       exams: [], // { from, to, name }
       routineDone: true,
@@ -110,19 +111,19 @@ const TR = (() => {
       const v = pv(day, 'am', site.id);
       if (!v) continue;
       const prevAm = pv(yesterday, 'am', site.id), prevAfter = pv(yesterday, 'after', site.id), wk = pv(lastWeek, 'am', site.id);
-      if (v >= R.painRed) { rd(`${site.label}早上 ${v}/10：停掉會壓到這個部位的跳躍、衝刺與重量。`); out.bySite[site.id] = 2; }
+      if (v >= R.painRed) { rd(`${site.label}早上${painWord(v)}：停掉會壓到這個部位的跳躍、衝刺與重量。`); out.bySite[site.id] = 2; }
       else if (v >= R.painYellow) {
         const notSettled = prevAfter >= R.painYellow || (prevAm >= R.painYellow && v >= prevAm);
         const rising = wk >= R.painYellow && v > wk;
-        if (notSettled || rising) { rd(`${site.label}早上 ${v}/10，${rising ? '比上週同一天高' : '昨天的痛到今天早上還沒退'}：停掉讓這裡痛的跳躍與彈跳，改做不痛的訓練。連續 3 天沒改善就找物理治療師。`); out.bySite[site.id] = 2; }
-        else { yel(`${site.label}早上 ${v}/10：可以練，但避開最痛的動作；活動中不超過 ${R.painDuringMax}/10，明天早上再看有沒有退。`); out.bySite[site.id] = 1; }
+        if (notSettled || rising) { rd(`${site.label}早上${painWord(v)}，${rising ? '比上週同一天高' : '昨天的痛到今天早上還沒退'}：停掉讓這裡痛的跳躍與彈跳，改做不痛的訓練。連續 3 天沒改善就找物理治療師。`); out.bySite[site.id] = 2; }
+        else { yel(`${site.label}早上${painWord(v)}：可以練，但避開最痛的動作；練的時候不要變得更痛，明天早上再看有沒有退。`); out.bySite[site.id] = 1; }
       }
       if (site.tendon) out.info.push(`${site.label}：肌腱痛在熱開之後會暫時減輕，這不代表沒事；看的是隔天早上有沒有回到平常。`);
     }
     for (const site of TKB.painSites) {
       let run = 0;
       for (let i = 0; i < 3; i++) if (pv(days[addDays(date, -i)], 'am', site.id) >= R.painYellow) run++;
-      if (run === 3) out.info.push(`${site.label}已經連續三天早上在 ${R.painYellow}/10 以上：請找物理治療師或運動醫學科。`);
+      if (run === 3) out.info.push(`${site.label}已經連續三天早上痛到會影響動作：請找物理治療師或運動醫學科。`);
     }
     if (c.painkiller) out.info.push('今天吃了止痛藥：疼痛分數不可靠，工具照最近沒吃藥時的狀況保守處理。');
 
@@ -216,6 +217,8 @@ const TR = (() => {
   }
 
   // ---------- calendar flags ----------
+  // pain is entered as three words; the numbers behind them are 2 / 4 / 7 (older records may hold any 0-10)
+  function painWord(v) { const R = TKB.rules; return v >= R.painRed ? '很痛' : v >= R.painYellow ? '會影響動作' : v > 0 ? '有一點痛' : '不痛'; }
   function inExam(profile, date) { return (profile.exams || []).some((e) => e.from && e.to && date >= e.from && date <= e.to); }
   function nextCompetition(profile, date) {
     return (profile.competitions || []).filter((c) => c.date && c.date >= date).sort((a, b) => a.date.localeCompare(b.date))[0] || null;
@@ -292,7 +295,7 @@ const TR = (() => {
         const high = it.int === 'high' || ex.plyo === 'p4';
         const lvl = hurtLevel(ex);
         if (lvl && (ex.plyo || ex.kind === 'sprint' || ex.kind === 'tech' || high || lvl >= 2)) { item.dropped = true; say('會壓到今天有痛的部位，先拿掉'); return item; }
-        if (lvl && ex.kind === 'lift') say('壓到有痛的部位：減輕重量、只做不痛的範圍，活動中不超過 ' + R.painDuringMax + '/10');
+        if (lvl && ex.kind === 'lift') say('壓到有痛的部位：減輕重量、只做不痛的範圍，練的時候不要變得更痛');
         // class 4 needs the gate (short-approach take-offs are technique and exempt)
         if (ex.plyo === 'p4' && it.ex !== 'popup' && !p4ok) {
           if (it.alt && TKB.exercises[it.alt]) swap(it.alt, '還沒通過第 4 級門檻'); else { item.dropped = true; say('還沒通過第 4 級門檻'); return item; }
@@ -414,6 +417,6 @@ const TR = (() => {
     return { kg, text: `上次（${label(last.date)}）${kg} 公斤：維持重量，把次數往 ${hi} 下推。` };
   }
 
-  return { iso, parse, today, addDays, weekday, weekStart, diffDays, label, WD, num, mean, sd, defaultProfile, normalizeProfile, blankDay, wellnessScore, maxPain, baseline, rolling, assess, inExam, nextCompetition, dayTypeFor, suggestPhase, planFor, phaseWeek, isDeload, CLASSES, sessionLoad, contactsOf, sprintMetres, lastFastSprint, weekSummary, e1rm, bestE1rm, lastLogged, suggestLoad };
+  return { painWord, iso, parse, today, addDays, weekday, weekStart, diffDays, label, WD, num, mean, sd, defaultProfile, normalizeProfile, blankDay, wellnessScore, maxPain, baseline, rolling, assess, inExam, nextCompetition, dayTypeFor, suggestPhase, planFor, phaseWeek, isDeload, CLASSES, sessionLoad, contactsOf, sprintMetres, lastFastSprint, weekSummary, e1rm, bestE1rm, lastLogged, suggestLoad };
 })();
 if (typeof module !== 'undefined') module.exports = TR;

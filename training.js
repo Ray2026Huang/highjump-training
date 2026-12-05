@@ -52,7 +52,14 @@ function saveDay(date = S.date) {
 // The coach's programme: the site never holds its content (匯出規則.md 7.5), only whether it was done.
 // profile.coachPlan = this person usually follows it; day.coach = true/false overrides it for one day.
 function useCoach(date = S.date) { const d = S.days[date]; return d && typeof d.coach === 'boolean' ? d.coach : !!(S.profile && S.profile.coachPlan); }
-const coachDone = (s) => !!(s && s.coach && s.done);
+// Days the site does not plan, only ticks: team practice (day type 'team') and the coach's programme.
+const isTeamDay = (date = S.date) => TR.dayTypeFor(PE(), S.days, date).id === 'team';
+function guided(date = S.date) { return isTeamDay(date) ? 'team' : useCoach(date) ? 'coach' : ''; }
+const GUIDED = {
+  team: { name: '全隊共練', tick: '共練做完了', start: '共練做完了', tickNote: '只記有沒有去練，隊友也只看得到這個。共練外自己多做的項目可以在下面加。' },
+  coach: { name: '教練課表', tick: '教練課表做完了', start: '教練課表做完了', tickNote: '只記有沒有做完，隊友也只看得到這個。課表外多做的項目可以在下面加。' },
+};
+const guidedDone = (s) => !!(s && s.done && (s.coach || s.team));
 // What teammates see for one day: the light colour, whether a session was logged, what was done.
 function shareOf(date) {
   const d = S.days[date];
@@ -60,9 +67,10 @@ function shareOf(date) {
   const s = d.session;
   const items = [];
   if (s) for (const [k, v] of Object.entries(s.items || {})) { const ex = TKB.exercises[k.split('#')[0]]; if (v && v.done && ex && !items.includes(ex.name)) items.push(ex.name); }
-  if (coachDone(s)) items.unshift('教練課表');
+  if (guidedDone(s)) items.unshift(s.team ? '全隊共練' : '教練課表');
   const trained = !!s && (items.length > 0 || num(s.minutes) > 0);
-  const planned = useCoach(date) ? 'coach' : TR.planFor(PE(), S.days, date, a.color === 'none' ? null : a).typeId;
+  const g = guided(date);
+  const planned = g ||  TR.planFor(PE(), S.days, date, a.color === 'none' ? null : a).typeId;
   return { light: a.color, trained, dayType: (s && s.dayType) || d.dayType || planned, done: { items, routine: TKB.routine.filter((r) => d.routine && d.routine[r.id]).length, of: TKB.routine.length } };
 }
 async function flushDay(date) {
@@ -98,6 +106,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 // ---------- navigation ----------
 function show(tab) {
+  if (S.tab !== tab) window.scrollTo(0, 0);
   S.tab = tab;
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === tab);
   for (const v of document.querySelectorAll('.tr-view')) v.hidden = v.id !== 'v-' + tab;
@@ -115,6 +124,8 @@ function goDate(date) { if (!date) return; S.date = date; show(S.tab); }
 
 // ---------- today ----------
 function renderToday() {
+  // a finished morning check-in folds into one line when you come back to the day
+  if (S.amFor !== S.date) { S.amFor = S.date; S.amOpen = TR.wellnessScore(day().checkin) === null; }
   renderCheckin();
   renderReadyAndPlan();
   renderSession();
@@ -125,6 +136,10 @@ function renderToday() {
 
 function renderCheckin() {
   const c = day().checkin;
+  $('amBody').hidden = !S.amOpen;
+  $('amSum').hidden = !!S.amOpen;
+  $('amDone').onclick = () => { S.amOpen = false; renderCheckin(); if (matchMedia('(max-width: 760px)').matches) $('readyCard').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  if (!S.amOpen) { renderAmSummary(c); return; }
   const box = $('wellness'); box.textContent = '';
   for (const w of TKB.wellness) {
     const row = el('div', 'wl-item');
@@ -143,26 +158,69 @@ function renderCheckin() {
   const score = TR.wellnessScore(c);
   const sc = el('div', 'wl-score', score === null ? '五項都填完會算出狀態分數（5 到 25，越高越好）' : `狀態分數 ${score}／25`);
   box.appendChild(sc);
-  for (const [id, key] of [['sleepH', 'sleepH'], ['ill', 'ill'], ['cmj', 'cmj'], ['hrv', 'hrv'], ['rhr', 'rhr'], ['mass', 'mass'], ['amNote', 'note']]) {
+  sleepPick(c);
+  for (const [id, key] of [['ill', 'ill'], ['cmj', 'cmj'], ['hrv', 'hrv'], ['rhr', 'rhr'], ['mass', 'mass'], ['amNote', 'note']]) {
     const inp = $(id); inp.value = c[key] ?? '';
     inp.oninput = inp.onchange = () => { c[key] = inp.value; saveDay(); renderReadyAndPlan(); };
   }
   painGrid($('painAm'), c.pain, () => { saveDay(); renderReadyAndPlan(); });
-  for (const k of ['swollen', 'painkiller', 'feelOff']) { const cb = $(k); cb.checked = !!c[k]; cb.onchange = () => { c[k] = cb.checked || undefined; saveDay(); renderReadyAndPlan(); }; }
+  for (const k of ['feelOff']) { const cb = $(k); cb.checked = !!c[k]; cb.onchange = () => { c[k] = cb.checked || undefined; saveDay(); renderReadyAndPlan(); }; }
   $('optNote').textContent = TKB.optionalNote;
 }
 
+function renderAmSummary(c) {
+  const box = $('amSum'); box.textContent = '';
+  const score = TR.wellnessScore(c), sh = num(c.sleepH);
+  const parts = [score === null ? '狀態還沒填完' : `狀態 ${score}／25`];
+  if (sh !== null) { const h = Math.floor(sh), m = Math.round((sh - h) * 6) * 10; parts.push(`睡 ${h} 小時${m ? ` ${m} 分` : ''}`); }
+  const pains = TKB.painSites.filter((p) => num(c.pain[p.id])).map((p) => `${p.short}${TR.painWord(num(c.pain[p.id]))}`);
+  const sore = TKB.painSites.filter((p) => num(c.pain[p.id])).sort((a, b) => num(c.pain[b.id]) - num(c.pain[a.id]));
+  parts.push(!pains.length ? '沒有痛' : pains.length <= 3 ? pains.join('、') : `${pains.length} 個部位會痛，最痛：${sore[0].short}`);
+  if (c.ill) parts.push(c.ill === 'mild' ? '輕微感冒' : '生病');
+  if (c.feelOff) parts.push('覺得不對');
+  box.appendChild(el('span', 'am-sum-t', parts.join('・')));
+  const b = el('button', 'ghost', '修改'); b.onclick = () => { S.amOpen = true; renderCheckin(); }; box.appendChild(b);
+}
+
+// sleep as hours + minutes; stored as decimal hours in checkin.sleepH
+function sleepPick(c) {
+  const hr = $('sleepHr'), mi = $('sleepMin');
+  hr.textContent = ''; mi.textContent = '';
+  hr.appendChild(new Option('—', ''));
+  for (let h = 3; h <= 12; h++) hr.appendChild(new Option(String(h), String(h)));
+  for (let m = 0; m < 60; m += 10) mi.appendChild(new Option(String(m).padStart(2, '0'), String(m)));
+  const v = num(c.sleepH);
+  if (v !== null) { let h = Math.floor(v), m = Math.round((v - h) * 6) * 10; if (m === 60) { h++; m = 0; } if (h < 3) hr.appendChild(new Option(String(h), String(h))); hr.value = String(h); mi.value = String(m); } else { hr.value = ''; mi.value = '0'; }
+  mi.disabled = hr.value === '';
+  hr.onchange = mi.onchange = () => { c.sleepH = hr.value === '' ? '' : Math.round((Number(hr.value) + Number(mi.value) / 60) * 100) / 100; mi.disabled = hr.value === ''; saveDay(); renderReadyAndPlan(); };
+}
+
+// pain: tap the parts that hurt, then pick how much. Three levels map onto the 0-10 rules
+// (below yellow / yellow / red), so old records with any number still read correctly.
+const PAIN_LEVELS = [[2, '有一點'], [4, '會影響動作'], [7, '很痛']];
+const painLevel = (v) => (v >= TKB.rules.painRed ? 7 : v >= TKB.rules.painYellow ? 4 : 2);
 function painGrid(box, pain, onChange) {
   box.textContent = '';
+  const chips = el('div', 'pain-chips');
   for (const site of TKB.painSites) {
     const v = num(pain[site.id]) || 0;
-    const row = el('label', 'pain-row' + (v >= TKB.rules.painRed ? ' hi' : v >= TKB.rules.painYellow ? ' mid' : v > 0 ? ' lo' : ''));
-    const sel = el('select');
-    for (let i = 0; i <= 10; i++) sel.appendChild(new Option(i === 0 ? '—' : String(i), String(i)));
-    sel.value = String(v);
-    sel.setAttribute('aria-label', site.label + ' 疼痛');
-    sel.onchange = () => { const n = Number(sel.value); if (n) pain[site.id] = n; else delete pain[site.id]; onChange(); painGrid(box, pain, onChange); };
-    row.append(el('span', 'pain-n', site.label), sel);
+    const b = el('button', 'chip' + (v ? ' on lv' + painLevel(v) : ''), site.id === 'other' ? '其他（寫在備註）' : site.short);
+    b.title = site.label;
+    b.onclick = () => { if (v) delete pain[site.id]; else pain[site.id] = 2; onChange(); painGrid(box, pain, onChange); };
+    chips.appendChild(b);
+  }
+  box.appendChild(chips);
+  for (const site of TKB.painSites) {
+    const v = num(pain[site.id]) || 0;
+    if (!v) continue;
+    const row = el('div', 'pain-row lv' + painLevel(v));
+    const seg = el('div', 'seg');
+    for (const [lv, label] of PAIN_LEVELS) {
+      const b = el('button', painLevel(v) === lv ? 'on' : '', label);
+      b.onclick = () => { pain[site.id] = lv; onChange(); painGrid(box, pain, onChange); };
+      seg.appendChild(b);
+    }
+    row.append(el('span', 'pain-n', site.label), seg);
     box.appendChild(row);
   }
 }
@@ -174,7 +232,7 @@ function heroDay(date) {
   if (!d) return { light: 'none', trained: false };
   const a = TR.assess(PE(), S.days, date);
   const s = d.session;
-  const done = s ? coachDone(s) || Object.values(s.items || {}).some((v) => v && v.done) || num(s.minutes) > 0 : false;
+  const done = s ? guidedDone(s) || Object.values(s.items || {}).some((v) => v && v.done) || num(s.minutes) > 0 : false;
   return { light: a.color, trained: done };
 }
 function renderHero() {
@@ -187,7 +245,8 @@ function renderHero() {
   date.append(el('span', 'hero-md', `${dt.getMonth() + 1}/${dt.getDate()}`), el('span', 'hero-wd', `星期${TR.WD[dt.getDay()]}${isToday ? '・今天' : ''}`));
   left.appendChild(date);
   const meta = el('div', 'hero-meta');
-  meta.appendChild(el('span', 'hero-type', useCoach() ? '教練課表' : `${S.plan.phase.name}・${dtype.name}`));
+  const g = guided();
+  meta.appendChild(el('span', 'hero-type', g ? GUIDED[g].name : `${S.plan.phase.name}・${dtype.name}`));
   const a = currentAssess(), L = HERO_LIGHT[a.color] || HERO_LIGHT.none;
   const pill = el('span', 'hero-pill ' + L[0]); pill.append(el('i', 'ready-dot ' + L[0]), document.createTextNode(L[1]));
   meta.appendChild(pill);
@@ -204,7 +263,7 @@ function renderHero() {
     r.append(el('span', 'hp-n', label), track, el('span', 'hp-v', of ? `${n}／${of}` : '—'));
     return r;
   };
-  prog.append(useCoach() ? bar('教練課表', coachDone(s) ? 1 : 0, 1) : bar('課表', doneN, planned.length), bar('每天都做', rDone, TKB.routine.length));
+  prog.append(g ? bar(GUIDED[g].name, guidedDone(s) ? 1 : 0, 1) : bar('課表', doneN, planned.length), bar('每天都做', rDone, TKB.routine.length));
   left.appendChild(prog);
   // this week
   const wk = el('div', 'hero-week');
@@ -237,8 +296,11 @@ function renderReadyAndPlan() {
   if (a.reasons.length) { const ul = el('ul', 'ready-list'); for (const r of a.reasons.sort((x, y) => y.level - x.level)) ul.appendChild(el('li', r.level === 2 ? 'r' : 'y', r.text)); box.appendChild(ul); }
   else if (a.color === 'green') box.appendChild(el('div', 'ready-p', '沒有需要調整的訊號。'));
   if (a.changes.length) { box.appendChild(el('div', 'sub-h', '今天怎麼調整')); const ul = el('ul', 'ready-list plain'); for (const t of a.changes) ul.appendChild(el('li', '', t)); box.appendChild(ul); }
-  for (const t of a.info) box.appendChild(el('div', 'ready-i', t));
-  const rn = el('div', 'coach-note', TKB.readyNote + ' '); const ra = el('a', 'lnk', '燈號與每日流程的說明'); ra.href = '?tab=guide&c=daily'; ra.onclick = (e) => { e.preventDefault(); S.guide = 'daily'; show('guide'); }; rn.appendChild(ra); box.appendChild(rn);
+  // background and the long note go behind one line, so the card shows what to do first
+  const more = el('details', 'more'); more.appendChild(el('summary', '', a.info.length ? `更多說明（${a.info.length}）` : '燈號怎麼判斷'));
+  for (const t of a.info) more.appendChild(el('div', 'ready-i', t));
+  box.appendChild(more);
+  const rn = el('div', 'coach-note', TKB.readyNote + ' '); const ra = el('a', 'lnk', '燈號與每日流程的說明'); ra.href = '?tab=guide&c=daily'; ra.onclick = (e) => { e.preventDefault(); S.guide = 'daily'; show('guide'); }; rn.appendChild(ra); more.appendChild(rn);
   renderPlan(a);
   renderHero();
 }
@@ -262,8 +324,9 @@ function renderPlan(a) {
   const dtype = TKB.dayTypes.find((t) => t.id === plan.typeId) || { name: plan.typeId };
   $('planSub').textContent = `${plan.phase.name}・${dtype.name}`;
   const box = $('plan'); box.textContent = '';
-  box.appendChild(sourceSeg());
-  if (useCoach()) return renderCoachPlan(a, box);
+  const g = guided();
+  if (g !== 'team') box.appendChild(sourceSeg());
+  if (g === 'coach') return renderGuidedPlan('coach', a, box);
   const head = el('div', 'plan-head');
   const sel = el('select'); sel.setAttribute('aria-label', '這天的日子類型');
   sel.appendChild(new Option(`依安排（${(TKB.dayTypes.find((t) => t.id === TR.dayTypeFor(PE(), Object.assign({}, S.days, { [S.date]: Object.assign({}, day(), { dayType: '' }) }), S.date).id) || {}).name || ''}）`, ''));
@@ -272,6 +335,7 @@ function renderPlan(a) {
   sel.onchange = () => { day().dayType = sel.value; saveDay(); renderReadyAndPlan(); renderSession(); };
   head.append(el('span', 'plan-why', plan.dayType.why === '這天手動指定' ? '這天手動指定為' : '今天是'), sel);
   box.appendChild(head);
+  if (g === 'team') return renderGuidedPlan('team', a, box);
   if (dtype.desc) box.appendChild(el('div', 'plan-desc', dtype.desc));
   for (const n of plan.notes) box.appendChild(el('div', 'plan-note', n));
   if (!plan.blocks.length) box.appendChild(el('div', 'plan-desc', '這天沒有排訓練。'));
@@ -310,21 +374,25 @@ function sourceSeg() {
 }
 const COACH_LIGHT = {
   none: '先填上面的早上狀態，看今天要不要調整。',
-  building: '基準建立中：照教練的課表練，重量留一點餘力，先不衝最大。',
-  green: '綠燈：照教練的課表練。',
-  yellow: '黃燈：照教練的課表，但重量降約一成、每個動作少一組，不衝最大；彈跳和衝刺的次數也減少。跟教練說一聲。',
+  building: '基準建立中：照教練的安排練，重量留一點餘力，先不衝最大。',
+  green: '綠燈：照教練的安排練。',
+  yellow: '黃燈：照教練的安排，但重量降約一成、每個動作少一組，不衝最大；彈跳和衝刺的次數也減少。跟教練說一聲。',
   red: '紅燈：今天不做高強度的重量、彈跳和衝刺，改做輕鬆的活動度或休息。跟教練說一聲。',
 };
-function renderCoachPlan(a, box) {
-  $('planSub').textContent = '教練課表';
-  box.appendChild(el('div', 'plan-desc', '照教練給的課表練。課表內容不會放在這裡，練完到下面的「訓練後紀錄」打勾。'));
+function renderGuidedPlan(kind, a, box) {
+  $('planSub').textContent = GUIDED[kind].name;
+  box.appendChild(el('div', 'plan-desc', kind === 'team'
+    ? '今天是全隊共練：照教練當天的安排練，系統不另外排課。練完到下面的「訓練後紀錄」打勾。'
+    : '照教練給的課表練。課表內容不會放在這裡，練完到下面的「訓練後紀錄」打勾。'));
   box.appendChild(el('div', a.color === 'yellow' || a.color === 'red' ? 'plan-note' : 'plan-desc coach-light ' + a.color, COACH_LIGHT[a.color] || COACH_LIGHT.none));
-  box.appendChild(el('div', 'note', '想改回系統排的課表，按上面的「系統課表」。平常都跟教練的話，可以到「課表與週期」的基本資料打勾，就不用每天切換。'));
+  box.appendChild(el('div', 'note', kind === 'team'
+    ? '今天沒去共練、要自己練的話，在上面把今天改成別的日子。'
+    : '想改回系統排的課表，按上面的「系統課表」。平常都跟教練的話，可以到「課表與週期」的基本資料打勾，就不用每天切換。'));
 }
 
 // ---------- session log ----------
 function planItemsFlat() {
-  if (useCoach()) return [];
+  if (guided()) return [];
   const out = [];
   const seen = {};
   for (const b of (S.plan && S.plan.blocks) || []) for (const it of b.items) {
@@ -345,10 +413,10 @@ function renderSession() {
   const items = planItemsFlat();
   if (!s) {
     const p = el('div', 'sess-empty');
-    const coach = useCoach();
-    p.appendChild(el('div', '', coach ? '練完回來打勾，再填時間和整體有多累，「負荷與恢復」的圖才算得準。' : items.length ? '練完再填。開始記錄時，課表上的項目會列在這裡。' : '今天沒有排訓練。有練的話也可以記。'));
-    const b = el('button', 'on', coach ? '教練課表做完了' : '開始記錄這次訓練');
-    b.onclick = () => { d.session = { ...(coach ? { coach: true, done: true } : {}), dayType: coach ? 'coach' : S.plan.typeId, minutes: '', rpe: null, items: {}, fullJumps: '', shortJumps: '', painAfter: {}, notes: '' }; saveDay(); renderSession(); };
+    const g = guided();
+    p.appendChild(el('div', '', g ? '練完回來打勾，再填時間和整體有多累，「負荷與恢復」的圖才算得準。' : items.length ? '練完再填。開始記錄時，課表上的項目會列在這裡。' : '今天沒有排訓練。有練的話也可以記。'));
+    const b = el('button', 'on', g ? GUIDED[g].start : '開始記錄這次訓練');
+    b.onclick = () => { d.session = { ...(g ? { [g]: true, done: true } : {}), dayType: g || S.plan.typeId, minutes: '', rpe: null, items: {}, fullJumps: '', shortJumps: '', painAfter: {}, notes: '' }; saveDay(); renderSession(); };
     p.appendChild(b);
     box.appendChild(p);
     return;
@@ -356,11 +424,12 @@ function renderSession() {
   s.items = s.items || {}; s.painAfter = s.painAfter || {};
   const list = el('div', 'sess-items');
   const keys = new Set();
-  if (useCoach()) {
-    s.coach = true;
+  const g = guided();
+  if (g) {
+    s[g] = true; delete s[g === 'team' ? 'coach' : 'team'];
     const r = el('label', 'rt coach-done'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!s.done;
     cb.onchange = () => { s.done = cb.checked || undefined; saveDay(); };
-    const tx = el('span', 'rt-t'); tx.append(el('span', 'rt-n', '教練課表做完了'), el('span', 'rt-d', '只記有沒有做完，隊友也只看得到這個。課表外多做的項目可以在下面加。'));
+    const tx = el('span', 'rt-t'); tx.append(el('span', 'rt-n', GUIDED[g].tick), el('span', 'rt-d', GUIDED[g].tickNote));
     r.append(cb, tx); list.appendChild(r);
   }
   for (const it of items) { keys.add(it.key); list.appendChild(sessionItem(it, s)); }
@@ -380,7 +449,7 @@ function renderSession() {
   field('總時間（分鐘）', 'minutes', { step: 5, inputMode: 'numeric' });
   field('全程助跑試跳', 'fullJumps', { step: 1, inputMode: 'numeric' });
   field('短助跑試跳', 'shortJumps', { step: 1, inputMode: 'numeric' });
-  const dt = el('label', 'fld', '實際做的是'); const dsel = el('select'); dsel.appendChild(new Option('教練課表', 'coach')); for (const t of TKB.dayTypes) dsel.appendChild(new Option(t.name, t.id)); dsel.value = s.dayType || (useCoach() ? 'coach' : S.plan.typeId); dsel.onchange = () => { s.dayType = dsel.value; saveDay(); }; dt.appendChild(dsel); f.appendChild(dt);
+  const dt = el('label', 'fld', '實際做的是'); const dsel = el('select'); dsel.appendChild(new Option('教練課表', 'coach')); for (const t of TKB.dayTypes) dsel.appendChild(new Option(t.name, t.id)); dsel.value = s.dayType || g || S.plan.typeId; dsel.onchange = () => { s.dayType = dsel.value; saveDay(); }; dt.appendChild(dsel); f.appendChild(dt);
   box.appendChild(f);
   const vid = trialsOn(S.date).filter((t) => t.full);
   if (vid.length && !num(s.fullJumps)) box.appendChild(el('div', 'note', `這天有 ${vid.length} 支標記過的全程助跑影片，可以拿來對全程跳的次數。`));
@@ -397,7 +466,7 @@ function renderSession() {
   box.appendChild(el('div', 'sub-h', '訓練中或訓練後哪裡痛'));
   const pg = el('div', 'pain'); box.appendChild(pg);
   painGrid(pg, s.painAfter, () => saveDay());
-  if (TR.maxPain(s.painAfter) >= TKB.rules.painDuringMax + 1) box.appendChild(el('div', 'pi-ch', `超過 ${TKB.rules.painDuringMax}/10：明天早上看有沒有退回平常。沒退就減量。`));
+  if (TR.maxPain(s.painAfter) >= TKB.rules.painDuringMax + 1) box.appendChild(el('div', 'pi-ch', '很痛：明天早上看有沒有退回平常。沒退就減量。'));
 
   const nl = el('label', 'fld wide', '這次的心得（做得好的、明天要帶的一句話）'); const nt = el('textarea'); nt.rows = 2; nt.value = s.notes || ''; nt.oninput = () => { s.notes = nt.value; saveDay(); }; nl.appendChild(nt); box.appendChild(nl);
   const del = el('button', 'ghost', '刪除這次紀錄'); del.onclick = () => { if (confirm('刪除這天的訓練後紀錄？早上的狀態會保留。')) { d.session = null; saveDay(); renderSession(); } };
@@ -565,20 +634,15 @@ function renderPlanTab() {
   const save = team ? saveTeamPlan : saveProfile;
   const src = $('planSource'); src.textContent = '';
   if (Store.team && S.teamPlan) {
-    const seg = el('div', 'seg src-seg');
-    for (const [v, label] of [[false, `跟隊課表（${Store.team.name}）`], [true, '用我自己的']]) {
-      const b = el('button', !!ME.ownPlan === v ? 'on' : '', label);
-      b.onclick = () => { if (!!ME.ownPlan === v) return; ME.ownPlan = v || undefined; if (v && !ME.ownPlanSet) { for (const k of TEAM_KEYS) ME[k] = JSON.parse(JSON.stringify(S.teamPlan[k])); ME.ownPlanSet = true; } saveProfile(); renderPlanTab(); };
-      seg.appendChild(b);
-    }
-    src.appendChild(seg);
     const t = Store.team;
-    src.appendChild(el('div', 'note', team
-      ? `期別、每週安排和隊上的比賽是全隊共用的：改這裡，隊友的課表也會一起變。燈號、考試、疼痛造成的調整仍然只看你自己的資料。${t.plan_updated_by ? `上次由 ${t.plan_updated_by} 在 ${new Date(t.plan_updated_at).toLocaleDateString('zh-TW')} 修改。` : ''}`
-      : '你現在用自己的期別與每週安排，改這裡不會影響隊友。隊上的比賽仍然會列進來。'));
+    src.appendChild(el('span', '', team
+      ? `期別和每週安排是全隊共用的（${t.name}）：改了隊友也會一起變。燈號、考試、疼痛的調整只看你自己。${t.plan_updated_by ? `上次由 ${t.plan_updated_by} 在 ${new Date(t.plan_updated_at).toLocaleDateString('zh-TW')} 修改。` : ''}`
+      : '你用自己的期別和每週安排，改了不影響隊友。隊上的比賽仍然會列進來。'));
+    const b = el('button', 'ghost', team ? '改成只用我自己的' : '改回跟全隊一樣');
+    b.onclick = () => { const v = team; ME.ownPlan = v || undefined; if (v && !ME.ownPlanSet) { for (const k of TEAM_KEYS) ME[k] = JSON.parse(JSON.stringify(S.teamPlan[k])); ME.ownPlanSet = true; } saveProfile(); renderPlanTab(); };
+    src.appendChild(b);
   }
-  $('phaseTitle').textContent = team ? '現在的週期（全隊）' : '現在的週期';
-  $('weekTitle').textContent = team ? '每週安排（全隊）' : '每週安排';
+  $('weekTitle').textContent = team ? '這一週（全隊）' : '這一週';
   const ph = $('phase'); ph.textContent = '';
   for (const p of TKB.phases) ph.appendChild(new Option(p.name, p.id));
   ph.value = P.phase; ph.onchange = () => { P.phase = ph.value; P.phaseStart = TR.today(); save(); renderPlanTab(); };
@@ -595,12 +659,12 @@ function renderPlanTab() {
   const sug = TR.suggestPhase(E, S.date);
   if (sug && sug.phase !== P.phase) info.appendChild(el('div', 'plan-note', `依「${sug.comp.name || '主要比賽'}」（${sug.weeks} 週後），現在通常是「${TKB.phases.find((p) => p.id === sug.phase).name}」。`));
 
-  const ws = $('weekSet'); ws.textContent = '';
-  for (const w of [1, 2, 3, 4, 5, 6, 0]) {
-    const l = el('label', 'fld', '星期' + TR.WD[w]); const s = el('select');
-    for (const t of TKB.dayTypes.filter((t) => t.weekly)) s.appendChild(new Option(t.name, t.id));
-    s.value = P.week[w]; s.onchange = () => { P.week[w] = s.value; save(); renderPlanTab(); };
-    l.appendChild(s); ws.appendChild(l);
+  const fix = $('weekFix'); fix.textContent = '';
+  if (!Object.values(P.week).includes('team')) {
+    const n = el('div', 'plan-note week-fix'); n.appendChild(el('span', '', '每週安排裡沒有全隊共練。'));
+    const b = el('button', 'on', '套用：週一、週四全隊共練');
+    b.onclick = () => { P.week = Object.assign({}, TR.defaultProfile().week); save(); renderPlanTab(); };
+    n.appendChild(b); fix.appendChild(n);
   }
   $('weekCheck').textContent = weekCheck(P.week).join(' ');
 
@@ -636,19 +700,28 @@ function renderPlanTab() {
   $('weekSub').textContent = `${TR.label(mon)} 到 ${TR.label(TR.addDays(mon, 6))}`;
   const grid = $('weekGrid'); grid.textContent = '';
   for (let i = 0; i < 7; i++) {
-    const date = TR.addDays(mon, i);
+    const date = TR.addDays(mon, i), w = TR.weekday(date);
     const a = TR.assess(E, S.days, date);
     const plan = TR.planFor(E, S.days, date, a.color === 'none' ? null : a);
-    const t = TKB.dayTypes.find((x) => x.id === plan.typeId) || { name: plan.typeId };
-    const c = el('button', 'wd' + (date === S.date ? ' sel' : '') + (date === TR.today() ? ' today' : ''));
+    const g = guided(date);
+    const c = el('div', 'wd' + (date === S.date ? ' sel' : '') + (date === TR.today() ? ' today' : ''));
     const h = el('div', 'wd-h'); h.append(el('span', '', TR.label(date)), el('i', 'ready-dot ' + (READY[a.color][1] || 'n')));
-    c.append(h, el('div', 'wd-t', t.name));
-    const main = plan.blocks.flatMap((b) => b.items.filter((x) => !x.dropped && (TKB.exercises[x.ex] || {}).kind !== 'warmup').map((x) => x.name));
-    c.appendChild(el('div', 'wd-s', main.slice(0, 5).join('、') + (main.length > 5 ? ` 等 ${main.length} 項` : '')));
+    const s = el('select'); s.setAttribute('aria-label', `每週${TR.WD[w]}是哪一種日子`);
+    for (const t of TKB.dayTypes.filter((t) => t.weekly)) { const o = new Option(t.short || t.name, t.id); o.title = t.name; s.appendChild(o); }
+    s.value = P.week[w];
+    s.title = (TKB.dayTypes.find((t) => t.id === P.week[w]) || {}).name || '';
+    s.onclick = (e) => e.stopPropagation();
+    s.onchange = () => { P.week[w] = s.value; save(); renderPlanTab(); };
+    c.append(h, s);
+    // this date differs from the weekly pattern (competition, a manual choice, red light)
+    if (plan.typeId !== P.week[w]) c.appendChild(el('div', 'wd-x', `這天：${(TKB.dayTypes.find((x) => x.id === plan.typeId) || {}).name || plan.typeId}`));
+    const main = g ? [] : plan.blocks.flatMap((b) => b.items.filter((x) => !x.dropped && (TKB.exercises[x.ex] || {}).kind !== 'warmup').map((x) => x.name));
+    c.appendChild(el('div', 'wd-s', g === 'team' ? '照教練當天的安排' : g === 'coach' ? '教練課表' : main.length ? main.slice(0, 4).join('、') + (main.length > 4 ? ` 等 ${main.length} 項` : '') : '不訓練'));
     const l = TR.sessionLoad(S.days[date]);
     if (l) c.appendChild(el('div', 'wd-l', `負荷 ${l}`));
     if (TR.inExam(E, date)) c.appendChild(el('div', 'wd-x', '考試期間'));
     c.onclick = () => { S.date = date; show('today'); };
+    c.tabIndex = 0; c.onkeydown = (e) => { if (e.key === 'Enter' && e.target === c) c.onclick(); };
     grid.appendChild(c);
   }
   const yb = $('yearBox'); yb.textContent = '';
@@ -663,12 +736,14 @@ function renderPlanTab() {
 function weekCheck(week) {
   const out = [];
   const seq = [1, 2, 3, 4, 5, 6, 0].map((w) => week[w]);
-  const hard = (id) => (TKB.dayTypes.find((t) => t.id === id) || {}).hard;
+  // team practice is set by the coach, so only the days you plan yourself are checked against each other
+  const hard = (id) => id !== 'team' && (TKB.dayTypes.find((t) => t.id === id) || {}).hard;
   const nHard = seq.filter(hard).length;
-  for (let i = 0; i < 7; i++) if (hard(seq[i]) && hard(seq[(i + 1) % 7])) { out.push('有兩個重的日子連在一起：彈跳和全程跳之間最好隔 48 小時以上。'); break; }
+  for (let i = 0; i < 7; i++) if (hard(seq[i]) && hard(seq[(i + 1) % 7])) { out.push('有兩個自己練的重日子連在一起：彈跳和全程跳之間最好隔 48 小時以上。'); break; }
+  for (let i = 0; i < 7; i++) if (seq[i] === 'team' && hard(seq[(i + 1) % 7])) { out.push('共練的隔天排了重的日子：前一天共練跳得多的話，隔天的彈跳減量。'); break; }
   if (!seq.includes('rest')) out.push('一週沒有完全休息的一天。');
-  if (nHard > 3) out.push(`一週有 ${nHard} 個重的日子，對自己練的大學生偏多。`);
-  if (!seq.includes('tech')) out.push('沒有技術日：過竿與起跳的技術一週至少一次。');
+  if (nHard > 3) out.push(`除了共練，一週還有 ${nHard} 個重的日子，對大學生偏多。`);
+  if (!seq.includes('tech') && !seq.includes('team')) out.push('沒有技術日：過竿與起跳的技術一週至少一次。');
   return out.length ? out : ['這樣的排法符合「重的日子之間隔開、每週有休息」的原則。'];
 }
 
@@ -731,7 +806,7 @@ function renderTrends() {
     const pain = Math.max(0, ...wd.map((d) => Math.max(TR.maxPain(d.checkin && d.checkin.pain), TR.maxPain(d.session && d.session.painAfter))));
     const prev = weeks[i - 1];
     const tr = el('tr');
-    const cells = [TR.label(w.monday).replace(/（.）/, '') + ' 起', String(w.sessions), w.load ? String(w.load) : '—', prev && prev.load && w.load ? `${w.load >= prev.load ? '+' : '−'}${Math.abs(Math.round((w.load / prev.load - 1) * 100))}%` : '—', TR.CLASSES.map((c) => w.contacts[c]).join('／'), w.metres ? w.metres + ' m' : '—', String(w.fullJumps || 0), sc.length ? TR.mean(sc).toFixed(1) : '—', sp.length ? TR.mean(sp).toFixed(1) : '—', pain ? `${pain}/10` : '—'];
+    const cells = [TR.label(w.monday).replace(/（.）/, '') + ' 起', String(w.sessions), w.load ? String(w.load) : '—', prev && prev.load && w.load ? `${w.load >= prev.load ? '+' : '−'}${Math.abs(Math.round((w.load / prev.load - 1) * 100))}%` : '—', TR.CLASSES.map((c) => w.contacts[c]).join('／'), w.metres ? w.metres + ' m' : '—', String(w.fullJumps || 0), sc.length ? TR.mean(sc).toFixed(1) : '—', sp.length ? TR.mean(sp).toFixed(1) : '—', pain ? TR.painWord(pain) : '—'];
     cells.forEach((c, k) => tr.appendChild(el('td', k ? 'num' : '', c)));
     tb.appendChild(tr);
   });
@@ -749,7 +824,7 @@ function renderInsights(dates, weeks, thisW, lastW) {
   if (recent.length >= 4 && before.length >= 10) { const diff = TR.mean(recent) - TR.mean(before); const s = TR.sd(before) || 1; if (diff / s <= -0.5) items.push(['最近一週狀態往下走', `最近 7 天平均 ${TR.mean(recent).toFixed(1)}，之前 ${TR.mean(before).toFixed(1)}。如果同時負荷在加，下週先持平或減量。`]); }
   const sites = {};
   for (const d of dates.slice(-14)) { const x = S.days[d]; if (!x) continue; for (const [k, v] of Object.entries((x.checkin && x.checkin.pain) || {})) if (v >= R.painYellow) sites[k] = (sites[k] || 0) + 1; }
-  for (const [k, n] of Object.entries(sites)) if (n >= 3) items.push([`${(TKB.painSites.find((s) => s.id === k) || {}).label || k}反覆有感覺`, `最近兩週有 ${n} 天早上在 ${R.painYellow}/10 以上。同一個部位反覆出現時，減少會壓到它的跳躍，並請物理治療師看。`]);
+  for (const [k, n] of Object.entries(sites)) if (n >= 3) items.push([`${(TKB.painSites.find((s) => s.id === k) || {}).label || k}反覆有感覺`, `最近兩週有 ${n} 天早上痛到會影響動作。同一個部位反覆出現時，減少會壓到它的跳躍，並請物理治療師看。`]);
   const sl = dates.slice(-14).map((d) => S.days[d] && num(S.days[d].checkin && S.days[d].checkin.sleepH)).filter((x) => x !== null && x !== undefined);
   if (sl.length >= 5 && TR.mean(sl) < R.sleepTarget - 0.5) items.push(['睡得偏少', `最近兩週平均 ${TR.mean(sl).toFixed(1)} 小時。${R.sleepNote}`]);
   const cap = (R.p4WeekPerLeg[PE().phase] || 0) * 2;
@@ -872,7 +947,7 @@ function painHeat(dates) {
     dates.forEach((d, i) => {
       const v = val(d, s.id);
       const cell = svgEl('rect', { x: L + i * cw + 0.5, y: T + r * rowH + 1, width: Math.max(1, cw - 1), height: rowH - 2, rx: 2, fill: v ? `rgba(232, 131, 58, ${0.18 + 0.82 * v / 10})` : '#1b1f23', class: 'hit', tabindex: v ? 0 : -1 });
-      if (v) { const sh = (e) => tip(e, [TR.label(d), `${s.label} ${v}/10`]); cell.addEventListener('mousemove', sh); cell.addEventListener('focus', sh); cell.addEventListener('mouseleave', hideTip); cell.addEventListener('blur', hideTip); }
+      if (v) { const sh = (e) => tip(e, [TR.label(d), `${s.label}：${TR.painWord(v)}`]); cell.addEventListener('mousemove', sh); cell.addEventListener('focus', sh); cell.addEventListener('mouseleave', hideTip); cell.addEventListener('blur', hideTip); }
       svg.appendChild(cell);
     });
   });

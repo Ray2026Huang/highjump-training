@@ -44,10 +44,10 @@ function setSave(text) { $('tSave').textContent = text; }
 const FAIL = { local: '儲存失敗，伺服器有在跑嗎？', cloud: '儲存失敗，連上網路後會自動重試', demo: '' };
 function saveDay(date = S.date) {
   S.pending.add(date);
-  setSave(Store.mode === 'demo' ? '示範模式：不會儲存' : '尚未儲存…');
+  setSave(Store.mode === 'demo' ? '' : '尚未儲存…');
   clearTimeout(S.timers[date]);
   S.timers[date] = setTimeout(() => flushDay(date), 600);
-  if (S.tab === 'today') { cancelAnimationFrame(S.heroRaf); S.heroRaf = requestAnimationFrame(renderHero); }
+  if (S.tab === 'today' || S.tab === 'train') { cancelAnimationFrame(S.heroRaf); S.heroRaf = requestAnimationFrame(renderHero); }
 }
 // The coach's programme: the site never holds its content (匯出規則.md 7.5), only whether it was done.
 // profile.coachPlan = this person usually follows it; day.coach = true/false overrides it for one day.
@@ -88,7 +88,7 @@ function saveProfile() {
   setSave('尚未儲存…');
   clearTimeout(S.timers.profile);
   S.timers.profile = setTimeout(async () => {
-    try { await Store.saveProfile(S.profile); setSave(Store.mode === 'demo' ? '示範模式：不會儲存' : '已儲存'); }
+    try { await Store.saveProfile(S.profile); setSave(Store.mode === 'demo' ? '' : '已儲存'); }
     catch { setSave(FAIL[Store.mode] || '儲存失敗'); }
   }, 400);
 }
@@ -96,7 +96,7 @@ function saveTeamPlan() {
   setSave('尚未儲存…');
   clearTimeout(S.timers.team);
   S.timers.team = setTimeout(async () => {
-    try { await Store.saveTeamPlan(S.teamPlan); setSave(Store.mode === 'demo' ? '示範模式：不會儲存' : '隊課表已儲存'); if (S.tab === 'plan' && !document.activeElement.matches('input, select')) renderPlanTab(); }
+    try { await Store.saveTeamPlan(S.teamPlan); setSave(Store.mode === 'demo' ? '' : '隊課表已儲存'); if (S.tab === 'plan' && !document.activeElement.matches('input, select')) renderPlanTab(); }
     catch (e) { setSave('隊課表儲存失敗：' + Store.errorText(e)); }
   }, 600);
 }
@@ -108,24 +108,30 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 function show(tab) {
   if (S.tab !== tab) window.scrollTo(0, 0);
   S.tab = tab;
+  // phones split 今天 into 狀態 (tab 'today') and 訓練 (tab 'train'); wide screens show both as 今天
+  const phone = isPhone();
+  if (tab === 'train' && !phone) tab = S.tab = 'today';
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === tab);
-  for (const v of document.querySelectorAll('.tr-view')) v.hidden = v.id !== 'v-' + tab;
+  const view = tab === 'train' ? 'today' : tab;
+  for (const v of document.querySelectorAll('.tr-view')) v.hidden = v.id !== 'v-' + view;
+  $('v-today').dataset.part = tab === 'train' ? 'train' : 'status';
   $('dPick').value = S.date;
   const q = new URLSearchParams({ tab, date: S.date });
   if (tab === 'library' && S.libSel) q.set('ex', S.libSel);
   if (tab === 'guide' && S.guide) q.set('c', S.guide);
   if (Store.mode === 'demo') q.set('demo', '');
   history.replaceState(null, '', '?' + q);
-  ({ today: renderToday, plan: renderPlanTab, team: renderTeam, library: renderLibrary, trends: renderTrends, tests: renderTests, guide: renderGuide })[tab]();
+  ({ today: renderToday, train: renderToday, plan: renderPlanTab, team: renderTeam, library: renderLibrary, trends: renderTrends, tests: renderTests, guide: renderGuide })[tab]();
   const n = Object.values(S.days).filter((d) => d.checkin && TR.wellnessScore(d.checkin) !== null).length;
   $('tStatus').textContent = `${TR.label(S.date)}${S.date === TR.today() ? '・今天' : ''}　已有 ${n} 天的早上狀態`;
 }
+function isPhone() { return matchMedia('(max-width: 760px)').matches; }
 function goDate(date) { if (!date) return; S.date = date; show(S.tab); }
 
 // ---------- today ----------
 function renderToday() {
   // a finished morning check-in folds into one line when you come back to the day
-  if (S.amFor !== S.date) { S.amFor = S.date; S.amOpen = TR.wellnessScore(day().checkin) === null; }
+  if (S.amFor !== S.date) { S.amFor = S.date; S.amOpen = TR.wellnessScore(day().checkin) === null; S.planOpen = undefined; }
   renderCheckin();
   renderReadyAndPlan();
   renderSession();
@@ -274,7 +280,8 @@ function renderHero() {
     if (x.trained) trainedN++;
     const b = el('button', 'hw' + (ds === S.date ? ' sel' : '') + (ds === TR.today() ? ' now' : '') + (ds > TR.today() ? ' future' : ''));
     b.title = `${TR.label(ds)}・${(HERO_LIGHT[x.light] || HERO_LIGHT.none)[1]}${x.trained ? '・有練' : ''}`;
-    b.append(el('span', 'hw-wd', TR.WD[p.getDay()]), el('span', 'hw-d', String(p.getDate())), el('i', 'hw-mark ' + (HERO_LIGHT[x.light] || HERO_LIGHT.none)[0] + (x.trained ? ' done' : '')));
+    const gd = guided(ds), tid = gd === 'coach' ? 'coach' : TR.dayTypeFor(PE(), S.days, ds).id;
+    b.append(el('span', 'hw-wd', TR.WD[p.getDay()]), el('span', 'hw-d', String(p.getDate())), el('span', 'hw-t', SHORT[tid] || ''), el('i', 'hw-mark ' + (HERO_LIGHT[x.light] || HERO_LIGHT.none)[0] + (x.trained ? ' done' : '')));
     b.onclick = () => goDate(ds);
     wk.appendChild(b);
   }
@@ -339,6 +346,14 @@ function renderPlan(a) {
   if (dtype.desc) box.appendChild(el('div', 'plan-desc', dtype.desc));
   for (const n of plan.notes) box.appendChild(el('div', 'plan-note', n));
   if (!plan.blocks.length) box.appendChild(el('div', 'plan-desc', '這天沒有排訓練。'));
+  // on a phone the full plan folds away once logging starts: the log below lists the same items
+  const nItems = plan.blocks.reduce((n, b) => n + b.items.filter((x) => !x.dropped).length, 0);
+  const wrap = el('details', 'plan-blocks');
+  wrap.open = S.planOpen ?? !(isPhone() && day().session);
+  const sm = el('summary', '', `完整課表與說明（${nItems} 項）`);
+  sm.onclick = () => { S.planOpen = !wrap.open; }; // only a tap counts as a choice, not the default
+  wrap.appendChild(sm);
+  if (plan.blocks.length) box.appendChild(wrap);
   for (const b of plan.blocks) {
     const sec = el('div', 'blk');
     const h = el('div', 'blk-h'); h.append(el('span', 'blk-n', b.name), el('span', 'blk-m', b.minutes ? `約 ${b.minutes} 分鐘` : ''));
@@ -352,7 +367,7 @@ function renderPlan(a) {
       if (it.changed) r.appendChild(el('div', 'pi-ch', it.changed));
       sec.appendChild(r);
     }
-    box.appendChild(sec);
+    wrap.appendChild(sec);
   }
 }
 
@@ -416,7 +431,7 @@ function renderSession() {
     const g = guided();
     p.appendChild(el('div', '', g ? '練完回來打勾，再填時間和整體有多累，「負荷與恢復」的圖才算得準。' : items.length ? '練完再填。開始記錄時，課表上的項目會列在這裡。' : '今天沒有排訓練。有練的話也可以記。'));
     const b = el('button', 'on', g ? GUIDED[g].start : '開始記錄這次訓練');
-    b.onclick = () => { d.session = { ...(g ? { [g]: true, done: true } : {}), dayType: g || S.plan.typeId, minutes: '', rpe: null, items: {}, fullJumps: '', shortJumps: '', painAfter: {}, notes: '' }; saveDay(); renderSession(); };
+    b.onclick = () => { d.session = { ...(g ? { [g]: true, done: true } : {}), dayType: g || S.plan.typeId, minutes: '', rpe: null, items: {}, fullJumps: '', shortJumps: '', painAfter: {}, notes: '' }; saveDay(); renderSession(); renderPlan(currentAssess()); };
     p.appendChild(b);
     box.appendChild(p);
     return;
@@ -611,10 +626,15 @@ function renderLibrary() {
     const ids = Object.keys(TKB.exercises).filter((id) => TKB.exercises[id].cat === c.id && (!q || (TKB.exercises[id].name + (TKB.exercises[id].aka || '')).includes(q)));
     if (!ids.length) continue;
     list.appendChild(el('div', 'vfolder', c.name));
-    for (const id of ids) { const b = el('button', 'lib-i' + (S.libSel === id ? ' sel' : ''), TKB.exercises[id].name); b.onclick = () => { S.libSel = id; renderLibrary(); show('library'); }; list.appendChild(b); }
+    for (const id of ids) { const b = el('button', 'lib-i' + (S.libSel === id ? ' sel' : ''), TKB.exercises[id].name); b.onclick = () => { S.libSel = id; renderLibrary(); show('library'); if (isPhone()) window.scrollTo(0, 0); }; list.appendChild(b); }
   }
   const main = $('libMain'); main.textContent = '';
-  if (S.libSel && TKB.exercises[S.libSel]) main.appendChild(exerciseView(S.libSel));
+  // phones show the list or one exercise, never both
+  document.querySelector('.lib').classList.toggle('has-sel', !!(S.libSel && TKB.exercises[S.libSel]));
+  if (S.libSel && TKB.exercises[S.libSel]) {
+    const back = el('button', 'ghost lib-back', '‹ 所有動作'); back.onclick = () => { S.libSel = null; renderLibrary(); show('library'); };
+    main.append(back, exerciseView(S.libSel));
+  }
   else {
     main.append(el('h1', 'lib-title', '動作教學'), el('p', 'hb-lead', TKB.libraryIntro));
     for (const g of TKB.teachingRules) { const b = el('div', 'hb-block'); b.appendChild(el('h3', '', g.h)); const l = el('ul'); for (const x of g.items) l.appendChild(el('li', '', x)); b.appendChild(l); main.appendChild(b); }
@@ -1065,5 +1085,5 @@ async function startTracker() {
     $('libQ').oninput = renderLibrary;
     $('exDlg').addEventListener('click', (e) => { if (e.target === $('exDlg')) $('exDlg').close(); });
   }
-  show(['today', 'plan', 'team', 'library', 'trends', 'tests', 'guide'].includes(q.get('tab')) ? q.get('tab') : 'today');
+  show(['today', 'train', 'plan', 'team', 'library', 'trends', 'tests', 'guide'].includes(q.get('tab')) ? q.get('tab') : 'today');
 }

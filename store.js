@@ -36,6 +36,12 @@ const Store = (() => {
       sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true } });
       const { data } = await sb.auth.getSession();
       S.user = data.session ? data.session.user : null;
+      // the saved login can outlive the account (e.g. deleted in Supabase): ask the server, and drop a login it no longer knows.
+      // Offline or a network error keeps the login, so nobody is signed out on a bad connection.
+      if (S.user) {
+        const u = await sb.auth.getUser();
+        if (u.error && [401, 403, 404].includes(u.error.status)) { await sb.auth.signOut({ scope: 'local' }); S.user = null; }
+      }
       if (S.user) await cloud.refreshMe();
       return !!S.user;
     },

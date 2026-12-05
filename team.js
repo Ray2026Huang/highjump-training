@@ -236,7 +236,7 @@ async function renderTeamToday() {
   const date = S.date;
   let data;
   try { data = await teamData(date, date); } catch { box.textContent = '讀不到隊友資料。'; return; }
-  if (S.tab !== 'today' || S.date !== date) return;
+  if ((S.tab !== 'today' && S.tab !== 'train') || S.date !== date) return;
   box.textContent = '';
   for (const m of data.members) {
     if (m.user_id === Store.me.id) continue;

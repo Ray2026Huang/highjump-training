@@ -817,3 +817,33 @@ details.more .coach-note { border-top: 0; padding-top: 4px; }
 }
 .brand-name { white-space: nowrap; }
 @media (max-width: 760px) { .top-r { min-width: 0; gap: 8px; } .save { font-size: 11.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 34vw; } }
+
+/* ---------- 今天: the full plan folds; the week strip names each day ---------- */
+details.plan-blocks > summary { cursor: pointer; font-size: 13.5px; color: var(--ink2); margin: 12px 0 2px; }
+details.plan-blocks[open] > summary { margin-bottom: 4px; }
+.hw-t { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.hw.sel .hw-t { color: var(--ink2); }
+.tr-tabs .phone-only, .lbl-phone { display: none; }
+.lib-back { display: none; }
+
+@media (max-width: 760px) {
+  /* 狀態 and 訓練 are two halves of the same 今天 view */
+  .tr-tabs .phone-only { display: flex; }
+  .lbl-wide { display: none; } .lbl-phone { display: inline; }
+  #v-today[data-part="status"] .c-plan, #v-today[data-part="status"] .c-log, #v-today[data-part="status"] .c-routine { display: none; }
+  #v-today[data-part="train"] .hero, #v-today[data-part="train"] .c-am, #v-today[data-part="train"] #readyCard, #v-today[data-part="train"] .c-team, #v-today[data-part="train"] .c-vid { display: none; }
+  #v-today .c-plan { order: 3; } #v-today .c-log { order: 4; } #v-today .c-routine { order: 5; }
+  .hw-t { font-size: 10px; }
+
+  /* the library: the list, or one exercise with a way back */
+  .lib { grid-template-columns: 1fr; }
+  .lib-side { position: static; max-height: none; overflow: visible; }
+  .lib.has-sel .lib-side { display: none; }
+  .lib:not(.has-sel) .lib-main { display: none; }
+  .lib-main { padding: 16px; }
+  .lib-back { display: inline-block; margin: -4px 0 10px -6px; font-size: 14px; }
+  .lib-side input { font-size: 16px; padding: 10px 12px; border-radius: 10px; }
+  .lib-side .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .lib-side .chips button { font-size: 13px; padding: 5px 12px; border-radius: 999px; }
+  .lib-i { font-size: 15px; padding: 11px 10px; border-radius: 10px; }
+}

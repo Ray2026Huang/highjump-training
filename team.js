@@ -10,7 +10,9 @@ function authView(kind, note) {
   const box = $('authBox'); box.textContent = '';
   $('auth').hidden = false; $('app').hidden = true;
   const card = el('section', 'card auth-card');
-  card.appendChild(el('h1', 'auth-h', '跳高訓練'));
+  const mark = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); mark.setAttribute('class', 'auth-mark'); mark.setAttribute('viewBox', '0 0 24 24'); mark.setAttribute('aria-hidden', 'true');
+  mark.innerHTML = '<path d="M3 20V6M21 20V6M3 9h18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M7 17c2-7 8-7 10 0" fill="none" stroke="var(--ok)" stroke-width="1.8" stroke-linecap="round"/>';
+  card.append(mark, el('h1', 'auth-h', '跳高訓練'));
   const err = el('div', 'auth-err'); err.hidden = true;
   const showErr = (e) => { err.textContent = typeof e === 'string' ? e : Store.errorText(e); err.hidden = false; };
   const busy = async (btn, fn) => { btn.disabled = true; err.hidden = true; try { await fn(); } catch (e) { showErr(e); } finally { btn.disabled = false; } };
@@ -22,7 +24,7 @@ function authView(kind, note) {
       : '這個網站還沒有接上資料庫。管理者要把 Supabase 的網址與金鑰寫進 training-app/setup/雲端設定.json，重新匯出再上傳。'));
     const a = el('a', 'lnk', '先看示範（假資料，不會儲存）'); a.href = '?demo'; card.appendChild(a);
   } else if (kind === 'login') {
-    card.appendChild(el('p', 'auth-sub', '每天的狀態、課表與訓練紀錄。隊友之間看得到彼此有沒有練和燈號，看不到疼痛、睡眠這些細節。'));
+    card.appendChild(el('p', 'auth-sub', '早上記錄身體狀態，系統依燈號安排當天的訓練；練完打勾記錄，也看得到隊友這週的進度。'));
     const email = field('Email', 'email', { autocomplete: 'email', required: true });
     const pw = field('密碼（至少 6 個字元）', 'password', { autocomplete: 'current-password', required: true });
     const row = el('div', 'auth-btns');

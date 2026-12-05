@@ -847,3 +847,25 @@ details.plan-blocks[open] > summary { margin-bottom: 4px; }
   .lib-side .chips button { font-size: 13px; padding: 5px 12px; border-radius: 999px; }
   .lib-i { font-size: 15px; padding: 11px 10px; border-radius: 10px; }
 }
+
+/* ---------- final polish ---------- */
+/* sign-in */
+.auth { padding: 9vh 16px 48px; }
+.auth-card { max-width: 400px; gap: 14px; padding: 30px 28px 26px; }
+.auth-mark { width: 40px; height: 40px; color: var(--ink2); }
+.auth-h { font-size: 26px; letter-spacing: 0.02em; margin-top: -2px; }
+.auth-sub { font-size: 15px; margin-bottom: 4px; }
+.auth-card .fld { font-size: 13.5px; color: var(--ink2); }
+.auth-card .fld input { padding: 11px 12px; font-size: 16px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line); color: var(--ink); }
+.auth-btns { flex-direction: column; gap: 8px; margin-top: 6px; }
+.auth-btns button, .auth-card > button { width: 100%; padding: 11px 14px; font-size: 15px; }
+.auth-btns button:not(.on) { background: transparent; border-color: var(--line-strong); }
+.auth-err { font-size: 13.5px; }
+/* ticks match the green used for "done" */
+input[type="checkbox"] { accent-color: var(--ok); width: 18px; height: 18px; flex: none; }
+/* logged items: same quiet surfaces as the rest */
+.si { background: var(--raised); border-color: transparent; }
+.si.done { background: var(--tint-g); }
+.si-h input[type="checkbox"], .rt input[type="checkbox"] { width: 18px; height: 18px; }
+.si-sug, .si-c { margin-left: 26px; }
+.si input:not([type="checkbox"]), .si select { background: var(--panel); border-color: var(--line); }

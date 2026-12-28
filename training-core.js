@@ -31,7 +31,7 @@ const TR = (() => {
       phaseStart: today(),
       // weekday (0 = Sunday) -> day type id in TKB.dayTypes
       // Monday and Thursday are team practice; the system plans the extra sessions around them
-      week: { 1: 'team', 2: 'strA', 3: 'light', 4: 'team', 5: 'strB', 6: 'runC', 0: 'rest' },
+      week: { 1: 'team', 2: 'gym', 3: 'light', 4: 'team', 5: 'gym', 6: 'runC', 0: 'rest' },
       competitions: [], // { date, name, level: 'A' | 'B' }
       exams: [], // { from, to, name }
       routineDone: true,
@@ -267,7 +267,8 @@ const TR = (() => {
     const notes = [];
     if (readiness && readiness.color === 'red' && readiness.redCause !== 'pain' && !['rest', 'comp'].includes(typeId)) { notes.push('今天的判定是紅燈：原本的課表換成恢復日。'); typeId = 'recover'; }
     if (readiness && readiness.redCause === 'pain') notes.push('紅燈的原因是疼痛：只停會讓那個部位痛的動作，其他照黃燈的量做。');
-    const tpl = (TKB.templates[phase.id] && TKB.templates[phase.id][typeId]) || TKB.templates.any[typeId] || [];
+    const gym = typeId === 'gym' && TKB.gym ? gymInfo(profile, days, date) : null;
+    const tpl = gym ? (phase.id === 'trans' ? TKB.templates.trans.light : gymTemplate(profile, days, date, phase.id, gym)) : (TKB.templates[phase.id] && TKB.templates[phase.id][typeId]) || TKB.templates.any[typeId] || [];
     const yellow = readiness && (readiness.color === 'yellow' || readiness.color === 'red');
     const hurt = (readiness && readiness.bySite) || {};
     const hurtLevel = (ex) => Math.max(0, ...(ex.loads || []).map((s) => hurt[s] || 0));
@@ -282,11 +283,13 @@ const TR = (() => {
     if (exam) reasons.push([R.examVolume, '考試期間']);
     if (deload) reasons.push([R.deloadVolume, '減量週']);
     if (taper) reasons.push([R.taperVolume, '賽前減量']);
+    if (gym && gym.backToBack) { reasons.push([R.yellowVolume, '昨天才重訓']); notes.push(TKB.gym.notes.backToBack); }
+    if (gym && gym.weekBefore >= TKB.gym.goalPerWeek) notes.push(TKB.gym.notes.third);
     const vol = reasons.sort((a, b) => a[0] - b[0])[0] || null;
     const p4ok = !!profile.p4ok;
 
     const blocks = tpl.map((b) => ({
-      name: b.name, minutes: b.minutes, note: b.note || '',
+      name: b.name, minutes: b.minutes, note: b.note || '', id: b.id || '', why: b.why || '',
       items: b.items.map((it) => {
         let ex = TKB.exercises[it.ex] || { name: it.ex };
         const item = Object.assign({}, it, { name: ex.name, changed: '' });
@@ -323,8 +326,86 @@ const TR = (() => {
     if (deload) notes.push(`這一期的第 ${phaseWeek(profile, date)} 週是減量週：組數與著地次數減半，重量不降。`);
     if (taper) notes.push(`距離「${nc.name || '主要比賽'}」${toComp} 天：${R.taperNote}`);
     else if (nc && toComp > 1 && toComp <= 6) notes.push(`距離「${nc.name || '比賽'}」${toComp} 天：比賽前 4 天內不做大重量下肢，前 2 天不做北歐式與重的提踵。`);
-    return { dayType: dt, typeId, phase, exam, deload, taper, week: phaseWeek(profile, date), blocks, notes };
+    return { dayType: dt, typeId, phase, exam, deload, taper, week: phaseWeek(profile, date), blocks, notes, gym };
   }
+
+  // ---------- gym sessions (TKB.gym) ----------
+  // Two sessions, A and B, taken in turn whatever the weekday. A date gets the session logged on it,
+  // else the one chosen by hand for that day, else the one that was not done last.
+  const gymDone = (d) => !!(d && d.session && d.session.gym);
+  function gymLast(days, date) {
+    const ds = Object.keys(days).filter((d) => d < date && gymDone(days[d])).sort();
+    const d = ds[ds.length - 1];
+    return d ? { date: d, which: days[d].session.gym.which, venue: days[d].session.gym.venue } : null;
+  }
+  function gymVenue(profile, days, date) {
+    const d = days[date], g = profile.gym || {};
+    const id = (d && d.session && d.session.gym && d.session.gym.venue) || (d && d.venue) || g.venue;
+    return TKB.gym.venues.find((v) => v.id === id) || TKB.gym.venues[0];
+  }
+  const gymHas = (profile, venueId) => ((profile.gym || {}).has || {})[venueId] || (TKB.gym.venues.find((v) => v.id === venueId) || { has: [] }).has;
+  function gymInfo(profile, days, date) {
+    const d = days[date], last = gymLast(days, date);
+    const which = (gymDone(d) && d.session.gym.which) || (d && d.gymWhich) || gymSuggest(days, date, last);
+    const mon = weekStart(date);
+    let weekBefore = 0;
+    for (let i = 0; i < 7; i++) { const x = addDays(mon, i); if (x < date && gymDone(days[x])) weekBefore++; }
+    const w = TKB.gym.sessions[which] ? which : 'A';
+    // fewer sets only when yesterday trained the same part of the body again
+    const areas = (k) => (TKB.gym.sessions[k] || {}).areas || ['legs', 'upper'];
+    const close = !!(last && diffDays(last.date, date) <= 1);
+    return { which: w, venue: gymVenue(profile, days, date).id, last, weekBefore, suggested: gymSuggest(days, date, last), backToBack: close && areas(last.which).some((a) => areas(w).includes(a)) };
+  }
+  // What to do next when nothing was chosen: the full-body session that was not done last; the day
+  // after a legs-only session the upper body, and the other way round.
+  function gymSuggest(days, date, last) {
+    if (last && diffDays(last.date, date) <= 1) {
+      const a = (TKB.gym.sessions[last.which] || {}).areas || [];
+      if (a.length === 1 && a[0] === 'legs' && TKB.gym.sessions.upper) return 'upper';
+      if (a.length === 1 && a[0] === 'upper' && TKB.gym.sessions.lower) return 'lower';
+    }
+    const ds = Object.keys(days).filter((x) => x < date && gymDone(days[x]) && ['A', 'B'].includes(days[x].session.gym.which)).sort();
+    const ab = ds.length ? days[ds[ds.length - 1]].session.gym.which : null;
+    return ab === 'A' ? 'B' : 'A';
+  }
+  // Candidates of a slot that the venue can do, in order of preference.
+  function gymCands(profile, venueId, slot) {
+    const has = gymHas(profile, venueId);
+    return slot.cands.map((c) => (typeof c === 'string' ? { ex: c } : c)).filter((c) => TKB.exercises[c.ex] && (TKB.exercises[c.ex].needs || []).every((n) => has.includes(n)));
+  }
+  // The exercise a slot gets: today's swap, else what this athlete chose at this venue before, else the first candidate.
+  const def0 = (blockId) => TKB.gym.blocks.find((x) => x.id === blockId) || {};
+  function gymPick(profile, days, date, info, slot, used) {
+    const cands = gymCands(profile, info.venue, slot).filter((c) => !(used || []).includes(c.ex));
+    const d = days[date];
+    const today = d && d.session && d.session.gym && d.session.gym.picks && d.session.gym.picks[slot.id];
+    const kept = (((profile.gym || {}).prefer || {})[info.venue] || {})[info.which + '.' + slot.id];
+    return cands.find((c) => c.ex === today) || cands.find((c) => c.ex === kept) || cands[0] || null;
+  }
+  function gymTemplate(profile, days, date, phaseId, info) {
+    const G = TKB.gym, ses = G.sessions[info.which];
+    const ph = G.dose.main[phaseId] ? phaseId : 'gpp';
+    const blocks = [], used = [];
+    for (const slot of ses.slots) {
+      const c = gymPick(profile, days, date, info, slot, used);
+      if (!c) continue;
+      used.push(c.ex);
+      const item = Object.assign({ ex: c.ex, slot: slot.id }, (G.dose[c.dose || slot.dose] || {})[ph] || {});
+      if (slot.note) item.note = slot.note;
+      for (const k of ['sets', 'reps', 'rir', 'rest', 'note']) if (c[k] !== undefined) item[k] = c[k];
+      Object.assign(item, c[ph] || {});
+      if (c.per && item.sets) item.contacts = c.per * item.sets;
+      let b = blocks[blocks.length - 1];
+      if (!b || b.id !== slot.block) { const def = G.blocks.find((x) => x.id === slot.block) || { name: slot.block }; b = { id: slot.block, name: def.name, minutes: 0, why: def.why || '', items: [] }; blocks.push(b); }
+      b.items.push(item);
+      b.minutes += def0(slot.block).each || 5;
+    }
+    return blocks;
+  }
+  // '8–10' -> [8, 10]; '8／邊' -> [8, 8]
+  function repRange(reps) { const n = (String(reps || '').match(/\d+/g) || []).map(Number); return n.length ? [n[0], n.length > 1 ? n[1] : n[0]] : [null, null]; }
+  // '2 分' -> 120, '90 秒' -> 90, '2–3 分' -> 120
+  function restSeconds(rest) { const m = String(rest || '').match(/(\d+)(?:\D+\d+)?\s*(分|秒)/); return m ? Number(m[1]) * (m[2] === '分' ? 60 : 1) : 0; }
 
   // ---------- load ----------
   const sessionLoad = (day) => { const s = day && day.session; const m = num(s && s.minutes), r = num(s && s.rpe); return m !== null && r !== null ? m * r : null; };
@@ -399,8 +480,7 @@ const TR = (() => {
   // `hold` is a reason not to add today (yellow light, exam, deload, taper); the weight then stays.
   function suggestLoad(item, last, prev, hold) {
     if (!last) return null;
-    const range = String(item.reps || '').match(/(\d+)\D+(\d+)/);
-    const lo = range ? Number(range[1]) : num(item.reps), hi = range ? Number(range[2]) : num(item.reps);
+    const [lo, hi] = repRange(item.reps);
     const sets = last.log.sets.filter((s) => num(s.kg) !== null && num(s.reps) !== null);
     if (!sets.length || lo === null) return null;
     const kg = Math.max(...sets.map((s) => num(s.kg)));
@@ -417,6 +497,6 @@ const TR = (() => {
     return { kg, text: `上次（${label(last.date)}）${kg} 公斤：維持重量，把次數往 ${hi} 下推。` };
   }
 
-  return { painWord, iso, parse, today, addDays, weekday, weekStart, diffDays, label, WD, num, mean, sd, defaultProfile, normalizeProfile, blankDay, wellnessScore, maxPain, baseline, rolling, assess, inExam, nextCompetition, dayTypeFor, suggestPhase, planFor, phaseWeek, isDeload, CLASSES, sessionLoad, contactsOf, sprintMetres, lastFastSprint, weekSummary, e1rm, bestE1rm, lastLogged, suggestLoad };
+  return { painWord, iso, parse, today, addDays, weekday, weekStart, diffDays, label, WD, num, mean, sd, defaultProfile, normalizeProfile, blankDay, wellnessScore, maxPain, baseline, rolling, assess, inExam, nextCompetition, dayTypeFor, suggestPhase, planFor, phaseWeek, isDeload, CLASSES, sessionLoad, contactsOf, sprintMetres, lastFastSprint, weekSummary, e1rm, bestE1rm, lastLogged, suggestLoad, gymInfo, gymLast, gymHas, gymCands, gymTemplate, repRange, restSeconds };
 })();
 if (typeof module !== 'undefined') module.exports = TR;

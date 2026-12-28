@@ -1,13 +1,14 @@
 'use strict';
 // Training tracker knowledge base: thresholds, check-in items, day types, phases, templates,
-// daily routine, tests and the year plan. Exercises are in training-ex.js (TKB.exercises).
+// daily routine, tests and the year plan. Exercises are in training-ex.js (TKB.exercises);
+// the gym sessions (day type 'gym') are in training-gym.js.
 // Sources: references/筆記_恢復與狀態監測.md, 筆記_重訓與增強式課表設計.md,
 // 筆記_速度熱身與每日例行.md, 筆記_肌力與彈跳訓練.md. Thresholds marked 我訂的 there are
 // conservative defaults, not research values; change log in references/知識庫更新紀錄.md.
 
 const TKB = {
-  version: 1,
-  updated: '2026-12-01',
+  version: 2,
+  updated: '2026-12-27',
 
   // ---------- thresholds ----------
   rules: {
@@ -99,6 +100,7 @@ const TKB = {
     { id: 'plyo', name: '彈跳' },
     { id: 'lift', name: '肌力主項' },
     { id: 'single', name: '單腳肌力' },
+    { id: 'upper', name: '上半身' },
     { id: 'prevent', name: '預防與肌腱' },
     { id: 'core', name: '軀幹' },
     { id: 'mob', name: '活動度與恢復' },
@@ -107,6 +109,7 @@ const TKB = {
   // ---------- day types ----------
   dayTypes: [
     { id: 'team', name: '全隊共練', short: '全隊共練', weekly: true, hard: true, desc: '和隊上一起練，照教練當天的安排。系統不另外排課，練完回來打勾，填時間、整體有多累和試跳次數。' },
+    { id: 'gym', name: '重訓（健身房）', short: '重訓', weekly: true, hard: true, desc: '在健身房練的全身重訓，A 和 B 輪流，不用跑道。選好場地後，一個動作一個動作照著做。' },
     { id: 'strA', name: '肌力 A＋速度＋彈跳', short: '肌力 A', weekly: true, hard: true, desc: '一週最重的一天：熱身 → 衝刺 → 彈跳 → 雙腳主項與後側。前一天不排技術課。' },
     { id: 'tech', name: '技術日（墊子）', short: '技術日', weekly: true, hard: true, desc: '過竿與起跳技術，加幾趟短加速。和肌力 A 隔 48 小時以上；固定機位拍每一跳。' },
     { id: 'strB', name: '肌力 B＋單腳＋彈跳', short: '肌力 B', weekly: true, hard: true, desc: '單腳與後側的力量、單腳彈跳。和技術日隔 24 小時以上。' },

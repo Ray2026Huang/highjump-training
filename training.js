@@ -252,7 +252,7 @@ function renderHero() {
   left.appendChild(date);
   const meta = el('div', 'hero-meta');
   const g = guided();
-  meta.appendChild(el('span', 'hero-type', g ? GUIDED[g].name : `${S.plan.phase.name}・${dtype.name}`));
+  meta.appendChild(el('span', 'hero-type', g ? GUIDED[g].name : `${S.plan.phase.name}・${isGymDay() ? TKB.gym.sessions[S.plan.gym.which].name : dtype.name}`));
   const a = currentAssess(), L = HERO_LIGHT[a.color] || HERO_LIGHT.none;
   const pill = el('span', 'hero-pill ' + L[0]); pill.append(el('i', 'ready-dot ' + L[0]), document.createTextNode(L[1]));
   meta.appendChild(pill);
@@ -343,8 +343,10 @@ function renderPlan(a) {
   head.append(el('span', 'plan-why', plan.dayType.why === '這天手動指定' ? '這天手動指定為' : '今天是'), sel);
   box.appendChild(head);
   if (g === 'team') return renderGuidedPlan('team', a, box);
+  if (isGymDay()) return Gym.planCard(plan, a, box);
   if (dtype.desc) box.appendChild(el('div', 'plan-desc', dtype.desc));
   for (const n of plan.notes) box.appendChild(el('div', 'plan-note', n));
+  Gym.offer(box);
   if (!plan.blocks.length) box.appendChild(el('div', 'plan-desc', '這天沒有排訓練。'));
   // on a phone the full plan folds away once logging starts: the log below lists the same items
   const nItems = plan.blocks.reduce((n, b) => n + b.items.filter((x) => !x.dropped).length, 0);
@@ -403,7 +405,10 @@ function renderGuidedPlan(kind, a, box) {
   box.appendChild(el('div', 'note', kind === 'team'
     ? '今天沒去共練、要自己練的話，在上面把今天改成別的日子。'
     : '想改回系統排的課表，按上面的「系統課表」。平常都跟教練的話，可以到「課表與週期」的基本資料打勾，就不用每天切換。'));
+  Gym.offer(box);
 }
+// A gym day: the plan is one of the two gym sessions (training-gym.js), run from gym.js.
+function isGymDay() { return !!(S.plan && S.plan.gym && S.plan.typeId === 'gym' && S.plan.phase.id !== 'trans') && !guided(); }
 
 // ---------- session log ----------
 function planItemsFlat() {
@@ -429,9 +434,9 @@ function renderSession() {
   if (!s) {
     const p = el('div', 'sess-empty');
     const g = guided();
-    p.appendChild(el('div', '', g ? '練完回來打勾，再填時間和整體有多累，「負荷與恢復」的圖才算得準。' : items.length ? '練完再填。開始記錄時，課表上的項目會列在這裡。' : '今天沒有排訓練。有練的話也可以記。'));
-    const b = el('button', 'on', g ? GUIDED[g].start : '開始記錄這次訓練');
-    b.onclick = () => { d.session = { ...(g ? { [g]: true, done: true } : {}), dayType: g || S.plan.typeId, minutes: '', rpe: null, items: {}, fullJumps: '', shortJumps: '', painAfter: {}, notes: '' }; saveDay(); renderSession(); renderPlan(currentAssess()); };
+    p.appendChild(el('div', '', g ? '練完回來打勾，再填時間和整體有多累，「負荷與恢復」的圖才算得準。' : isGymDay() ? '按開始之後，一個動作一個動作照著做；做完的會自動記在這裡。' : items.length ? '練完再填。開始記錄時，課表上的項目會列在這裡。' : '今天沒有排訓練。有練的話也可以記。'));
+    const b = el('button', 'on', g ? GUIDED[g].start : isGymDay() ? '開始重訓' : '開始記錄這次訓練');
+    b.onclick = isGymDay() ? () => Gym.start() : () => { d.session = { ...(g ? { [g]: true, done: true } : {}), dayType: g || S.plan.typeId, minutes: '', rpe: null, items: {}, fullJumps: '', shortJumps: '', painAfter: {}, notes: '' }; saveDay(); renderSession(); renderPlan(currentAssess()); };
     p.appendChild(b);
     box.appendChild(p);
     return;
@@ -446,6 +451,18 @@ function renderSession() {
     cb.onchange = () => { s.done = cb.checked || undefined; saveDay(); };
     const tx = el('span', 'rt-t'); tx.append(el('span', 'rt-n', GUIDED[g].tick), el('span', 'rt-d', GUIDED[g].tickNote));
     r.append(cb, tx); list.appendChild(r);
+  }
+  if (isGymDay()) {
+    const r = el('div', 'gy-logbar');
+    const ob = el('button', 'on', s.gym ? '打開帶做畫面' : '開始重訓'); ob.onclick = () => (s.gym ? Gym.open() : Gym.start());
+    r.append(el('span', '', '下面是同一份紀錄，可以直接改數字。'), ob); list.appendChild(r);
+    // team practice and a gym session on the same day: keep the tick teammates see
+    if (s.team || PE().week[TR.weekday(S.date)] === 'team') {
+      const tl = el('label', 'rt coach-done'); const tc = el('input'); tc.type = 'checkbox'; tc.checked = !!(s.team && s.done);
+      tc.onchange = () => { if (tc.checked) { s.team = true; s.done = true; } else { delete s.team; delete s.done; } saveDay(); };
+      const tt = el('span', 'rt-t'); tt.append(el('span', 'rt-n', '今天也有去全隊共練'), el('span', 'rt-d', '打勾後隊友會看到共練和重訓都做了。'));
+      tl.append(tc, tt); list.appendChild(tl);
+    }
   }
   for (const it of items) { keys.add(it.key); list.appendChild(sessionItem(it, s)); }
   for (const k of Object.keys(s.items)) if (!keys.has(k)) { const ex = TKB.exercises[k.split('#')[0]]; if (ex) list.appendChild(sessionItem({ ex: k.split('#')[0], key: k, exd: ex, name: ex.name, sets: (s.items[k].sets || []).length || 1 }, s, true)); }
@@ -507,12 +524,13 @@ function sessionItem(it, s, extra) {
     if (sug) wrap.appendChild(el('div', 'si-sug', sug.text));
     if (!v.sets || !v.sets.length) v.sets = Array.from({ length: it.sets || 1 }, () => ({}));
     const t = el('div', 'sets');
-    t.append(el('span', 'sets-h', '組'), el('span', 'sets-h', ex.bw ? '外加（公斤）' : '重量（公斤）'), el('span', 'sets-h', '次數'), el('span', 'sets-h', '還能做幾下'));
+    t.append(el('span', 'sets-h', '組'), el('span', 'sets-h', ex.noKg ? '重量' : ex.kgLabel || (ex.bw ? '外加（公斤）' : '重量（公斤）')), el('span', 'sets-h', '次數'), el('span', 'sets-h', '還能做幾下'));
     v.sets.forEach((st, i) => {
       t.appendChild(el('span', 'sets-i', String(i + 1)));
       for (const [k, ph] of [['kg', sug ? String(sug.kg) : ''], ['reps', (String(it.reps || '').match(/\d+/g) || ['']).pop()], ['rir', it.rir !== undefined ? String(it.rir) : '']]) {
         const i2 = el('input'); i2.type = 'number'; i2.step = k === 'kg' ? '0.5' : '1'; i2.inputMode = 'decimal'; i2.placeholder = ph; i2.value = st[k] ?? '';
         i2.setAttribute('aria-label', `第 ${i + 1} 組 ${k}`);
+        if (k === 'kg' && ex.noKg) { i2.disabled = true; i2.placeholder = '體重'; }
         i2.oninput = () => { st[k] = i2.value; if (!v.done) { v.done = true; cb.checked = true; wrap.classList.add('done'); } saveDay(); };
         t.appendChild(i2);
       }
@@ -582,6 +600,8 @@ function exerciseView(id) {
   const head = el('div', 'hb-head'); head.append(el('h1', '', ex.name), el('span', 'hb-tag', [(TKB.categories.find((c) => c.id === ex.cat) || {}).name, ex.plyo ? TKB.plyoClass[ex.plyo].name : '', ex.basis].filter(Boolean).join('・')));
   box.appendChild(head);
   if (ex.purpose) box.appendChild(el('p', 'hb-lead', ex.purpose));
+  const fig = typeof FIG !== 'undefined' ? FIG.render(id) : null;
+  if (fig) box.appendChild(fig);
   const sec = (title, content, type = 'p') => {
     if (!content || (Array.isArray(content) && !content.length)) return;
     const b = el('div', 'hb-block'); b.appendChild(el('h3', '', title));
@@ -589,6 +609,8 @@ function exerciseView(id) {
     else b.appendChild(el('p', '', content));
     box.appendChild(b);
   };
+  sec('要找的器材', ex.gear);
+  sec('第一次拿多重', ex.start);
   sec('準備姿勢', ex.setup);
   sec('怎麼做', ex.steps, 'ol');
   sec('做的時候想著（一次只帶一句）', ex.cues);
@@ -604,6 +626,7 @@ function exerciseView(id) {
   const used = [];
   for (const ph of TKB.phases) for (const [tid, blocks] of Object.entries(TKB.templates[ph.id] || {})) for (const b of blocks) for (const it of b.items) if (it.ex === id) used.push(`${ph.name}・${(TKB.dayTypes.find((t) => t.id === tid) || {}).name}：${planItemDose(it)}`);
   for (const [tid, blocks] of Object.entries(TKB.templates.any || {})) for (const b of blocks) for (const it of b.items) if (it.ex === id) used.push(`各期・${(TKB.dayTypes.find((t) => t.id === tid) || {}).name}：${planItemDose(it)}`);
+  for (const ses of Object.values((TKB.gym || {}).sessions || {})) if (ses.slots.some((sl) => sl.cands.some((c) => (c.ex || c) === id))) used.push(`${ses.name}（${ses.focus}）`);
   if (TKB.routine.some((r) => r.ex === id)) used.push('每天都做的例行項目');
   sec('出現在哪些課表', [...new Set(used)]);
   // personal history for lifts
@@ -684,6 +707,13 @@ function renderPlanTab() {
     const n = el('div', 'plan-note week-fix'); n.appendChild(el('span', '', '每週安排裡沒有全隊共練。'));
     const b = el('button', 'on', '套用：週一、週四全隊共練');
     b.onclick = () => { P.week = Object.assign({}, TR.defaultProfile().week); save(); renderPlanTab(); };
+    n.appendChild(b); fix.appendChild(n);
+  }
+  // the older strength days need a track for their sprints; the gym sessions do not
+  if (Object.values(P.week).some((t) => t === 'strA' || t === 'strB')) {
+    const n = el('div', 'plan-note week-fix'); n.appendChild(el('span', '', `每週安排裡的肌力 A、B 要在跑道邊做（有衝刺）。平常在健身房練的話，可以換成重訓${team ? '；這是全隊的安排，隊友也會一起變' : ''}。`));
+    const b = el('button', 'on', '肌力 A、B 換成重訓');
+    b.onclick = () => { for (const k of Object.keys(P.week)) if (P.week[k] === 'strA' || P.week[k] === 'strB') P.week[k] = 'gym'; save(); renderPlanTab(); };
     n.appendChild(b); fix.appendChild(n);
   }
   $('weekCheck').textContent = weekCheck(P.week).join(' ');

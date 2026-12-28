@@ -2,7 +2,7 @@
 // Sign-in, team setup, the teammates board and the training handbook tab.
 // Storage is in store.js (Store); the tracker itself is training.js (startTracker, S, show).
 
-const SHORT = { team: '共練', coach: '教練', strA: '肌力A', strB: '肌力B', tech: '技術', runC: '速度', light: '輕日', rest: '休息', recover: '恢復', precomp: '賽前', comp: '比賽' };
+const SHORT = { team: '共練', coach: '教練', gym: '重訓', strA: '肌力A', strB: '肌力B', tech: '技術', runC: '速度', light: '輕日', rest: '休息', recover: '恢復', precomp: '賽前', comp: '比賽' };
 const LIGHT = { green: ['g', '照課表'], yellow: ['y', '減量'], red: ['r', '紅燈'], building: ['b', '基準建立中'], none: ['n', '沒填'] };
 
 // ---------- sign-in screen ----------
